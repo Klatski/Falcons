@@ -23,7 +23,7 @@ DARK, GRAY = "#1f3a5f", "#b8c1cc"                                   # выбра
 LONG = 6                                                            # столбик длиннее рисуем плотнее, иначе всё мелкое
 
 STYLE = """<style>
-body {margin: 0; height: 100vh; display: flex; flex-direction: column}
+body {margin: 0; height: 100vh; display: flex; flex-direction: column; background: white}
 .card {flex: 1; min-height: 0}
 #mynetwork {box-sizing: border-box}
 .vis-button {filter: grayscale(1)}
@@ -175,9 +175,9 @@ def draw(D, tx, accounts, start, path="graph.html", window=48, case=None, accoun
         for k, n in enumerate(rows.itertuples()):
             place[n.account] = (middle + (k - (len(rows) - 1) / 2) * (105 if step == 1 else 75), y + 45 * (k % (2 if step == 1 else 3)))
             node(n.account, *place[n.account], main=False)
-            a, b = (n.account, n.via) if n.link == "прислал" else (n.via, n.account)
-            net.add_edge(a, b, dashes=True, width=1, color=GRAY, arrows="to, from" if n.link == "прислал и получил" else "to",
-                         title=f"{n.account} {n.link}: переводов {n.transfers}, всего {risk.tenge(n.amount)}")
+            ways = [(a, b, D.pair[a, b]) for a, b in ((n.via, n.account), (n.account, n.via)) if (a, b) in D.pair]     # только эта пара: сосед бывает связан через несколько счетов
+            net.add_edge(*ways[0][:2], dashes=True, width=1, color=GRAY, arrows="to, from" if len(ways) > 1 else "to",
+                         title="\n".join(f"{a} → {b}: {risk.plural(len(ids), 'перевод', 'перевода', 'переводов')}, всего {risk.tenge(D.amt[ids].sum())}" for a, b, ids in ways))
         y += 190 if len(rows) else 0
 
     if shown:
@@ -201,6 +201,7 @@ def draw(D, tx, accounts, start, path="graph.html", window=48, case=None, accoun
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         sys.exit("Пример: python graph.py transactions.csv T000433")
+    sys.stdout.reconfigure(errors="replace")                        # в Windows-1251 нет знака ₸: вывод в файл иначе падает
     try:
         df = risk.load(sys.argv[1])
         tx, accounts, cases = risk.analyze(df)
