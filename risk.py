@@ -433,6 +433,10 @@ def analyze(df):
                         put(j, "сумма", 75, f"{plural(len(w), 'перевод', 'перевода', 'переводов')} чуть ниже {tenge(near[i])} одному получателю, всего {tenge(D.amt[w].sum())}")
                     roles[D.dst[i]].add("конец")
                     cases.append(("Дробление под порог", w))
+    for kind, p in cases:                                   # получил деньги схемы, а позже сам раздробил их: это не конец пути
+        a = D.src[p[0]]
+        if kind == "Дробление под порог" and any(D.dst[j] == a and j < p[0] for k, q in cases if k in FLOW or k == kind for j in q):
+            roles[a].add("транзит")
 
     # 5. Место: физически невозможный переезд. Включается, только если города в файле осмысленные
     known = {a: [i for i in L if D.city[i]] for a, L in D.out.items()}
@@ -460,7 +464,7 @@ def analyze(df):
         young = D.age[i] < 30
         if first or young:
             text = " и ".join(x for x in ("новый получатель" if first else "",
-                                          f"счёту {D.age[i]:.0f} дн." if young else "") if x)
+                                          f"перевод с нового счёта ({D.age[i]:.0f} дн.)" if young else "") if x)
             put(i, "контекст", 5 * first + 10 * young, text)
 
     scored = [combine(e) for e in ev]
@@ -486,24 +490,34 @@ def score_accounts(D, tx, roles, cases):
     s = tx.risk_score.to_numpy()
     scheme = {i for kind, p in cases if kind in FLOW for i in p}    # за эти операции отвечает схема, а не отправитель
     rows = []
+
+    def explain(main, ops):
+        """Причины операции main. Если у счёта есть высокий риск и в другом деле, последней ставим причину оттуда."""
+        own = {i for _, p in cases if main in p for i in p}
+        other = max((i for i in ops if s[i] >= 70 and i not in own), key=lambda i: (s[i], D.amt[i]), default=None)
+        if other is None:
+            return tx.reasons[main]
+        text = tx.reasons[other].split("; ")[0]
+        return "; ".join(tx.reasons[main].split("; ")[:2] + [text if D.src[other] == a else "получил подозрительный перевод: " + text])
+
     for a in sorted(set(D.src) | set(D.dst)):
         out, inn, r = D.out.get(a, []), D.inn.get(a, []), roles.get(a, set())
-        best_out, best_in = max(out, key=lambda i: s[i], default=None), max(inn, key=lambda i: s[i], default=None)
+        best_out, best_in = (max(L, key=lambda i: (s[i], i in scheme), default=None) for L in (out, inn))     # при равном риске важнее схема
         so, si = s[best_out] if out else 0, s[best_in] if inn else 0
         if a in D.shops:
             role, score, why = "похож на магазин", min(si, 39), f"{len({D.src[i] for i in inn})} покупателей в разные дни, наружу деньги не уходят"
         elif r & {"транзит", "сборщик", "конец"}:
             role = "похож на транзитный" if "транзит" in r else "похож на сборщика" if "сборщик" in r else "конечная точка"
             score = max(so, si)
-            why = tx.reasons[best_out if so >= si and out else best_in]
+            why = explain(best_out if so >= si and out else best_in, out + inn)
         else:
             own = [i for i in out if not ("источник" in r and i in scheme)]
             k = max(own, key=lambda i: s[i], default=None)
             sk = s[k] if k is not None else 0
             if "источник" in r and sk < 70:
-                role, score, why = "источник, возможно пострадавший", 60, "отсюда деньги ушли в схему: " + tx.reasons[best_out]
+                role, score, why = "источник, возможно пострадавший", 60, "отсюда деньги ушли в схему: " + explain(best_out, out + inn)
             elif sk >= 70:
-                role, score, why = "необычное поведение, возможен угон", sk, tx.reasons[k]
+                role, score, why = "необычное поведение, возможен угон", sk, explain(k, out + inn)
             else:
                 role, score = "обычный", max(so, min(si, 60))
                 why = tx.reasons[best_out] if so >= min(si, 60) and out else "получил подозрительный перевод: " + tx.reasons[best_in] if si >= 40 else tx.reasons[best_in]
