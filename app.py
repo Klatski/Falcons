@@ -4,11 +4,14 @@
 Риск здесь не считаем: оценки даёт только risk.analyze(), поэтому на экране то же, что в results.csv.
 """
 import re
+from functools import partial
 
 import streamlit as st
 
+import report
 import risk
 from graph import COLORS, draw, find
+from report import ACCOUNTS_NOTE
 
 OPERATIONS = {                                                  # колонки таблицы, как их видит аналитик
     "transaction_id": "Операция",
@@ -37,24 +40,34 @@ CASES = {"number": st.column_config.NumberColumn("Дело", width=60)} | RISK |
     "reason": st.column_config.TextColumn("Главная причина", width=340),
 }
 ACCOUNTS = {"account": "Счёт"} | RISK | {
-    "role": "Роль",
+    "role": st.column_config.TextColumn("Роль", width=165),
     "sum_in": st.column_config.NumberColumn("Пришло, ₸", format="localized"),
     "sum_out": st.column_config.NumberColumn("Ушло, ₸", format="localized"),
-} | REASONS
+    "cases": st.column_config.TextColumn("Дела", width=70, help="Номера дел, где есть этот счёт. У магазинов не указываем: в них платят все подряд."),
+    "reasons": st.column_config.TextColumn("Причины", width=560),
+}
 STEPS = {0: "нет", 1: "1 шаг", 2: "2 шага"}
-ACCOUNTS_NOTE = "Причины взяты из самой рискованной операции счёта, а если счёт есть в нескольких делах, то из двух. Обычная сумма в них относится к отправителю операции."
+MAX_LINKS = 8                                                   # больше кнопок с делами рядом не ставим
 
 
 @st.cache_data(show_spinner="Считаем риск…", max_entries=5)
 def analyze(df):
-    """Один расчёт на файл: щелчки по таблицам его не повторяют."""
-    return risk.analyze(df)
+    """Один расчёт на файл: щелчки по таблицам его не повторяют. К результату risk.analyze() добавлены только номера дел у счетов."""
+    tx, accounts, cases = risk.analyze(df)
+    links = report.account_cases(tx, accounts, cases)
+    accounts["cases"] = [", ".join(f"№{n}" for n in links.get(a, [])) for a in accounts.account]
+    return tx, accounts, cases, links
 
 
-# ---------- что помнит страница: вкладка, выбранный счёт, отметки ----------
+# ---------- что помнит страница: вкладка, выбранный счёт и дело, отметки ----------
 def new_file():
     """Другой файл: прежние отметки и выбранные строки к нему не относятся."""
-    st.session_state.update(marked=[], file_no=st.session_state.file_no + 1, account=None, scheme=None, operation=None)
+    st.session_state.update(marked=[], file_no=st.session_state.file_no + 1, account=None, scheme=None, operation=None, case=None)
+
+
+def open_case(number):
+    """Переход к связанному делу. Список дел создаётся заново, и в нём уже выбрана нужная строка."""
+    st.session_state.update(case=number, case_no=st.session_state.case_no + 1)
 
 
 def open_graph(account, scheme=None, operation=None):
@@ -120,7 +133,23 @@ def accounts_view(table, key, scheme=None):
                  args=(None if row is None else row.account, scheme))
 
 
-def cases_view(tx, accounts, cases):
+def links_view(text, found, key, on_click):
+    """«Этот счёт есть ещё в деле №…». found: номер дела -> надпись на кнопке, которая его открывает."""
+    place = st.container(horizontal=True, vertical_alignment="center", gap="small")
+    place.markdown(text, width="content")
+    for number in list(found)[:MAX_LINKS]:
+        place.button(found[number], key=f"{key}_{number}", on_click=on_click, args=(number,))
+    if len(found) > MAX_LINKS:
+        place.caption(f"и ещё в {risk.plural(len(found) - MAX_LINKS, 'деле', 'делах', 'делах')}, номера в колонке «Дела»", width="content")
+
+
+def download(label, name, data, key):
+    """Кнопка «Скачать отчёт». Страницу она не перерисовывает."""
+    st.download_button(label, data, file_name=re.sub(r'[\\/:*?"<>|]', "_", name) + ".csv", mime="text/csv", key=key, on_click="ignore",
+                       help="Таблица CSV, открывается в Excel. Внутри риск, причины, номера операций, суммы, время и счета.")
+
+
+def cases_view(tx, accounts, cases, links):
     """Список дел, под ним операции и счета выбранного дела."""
     if cases.empty:
         st.info("Подозрительных схем в файле не нашлось. Оценки всех операций смотрите на вкладке «Операции».")
@@ -130,18 +159,30 @@ def cases_view(tx, accounts, cases):
     cases = cases.assign(number=range(1, len(cases) + 1), level=cases.risk_score.map(risk.level),
                          reason=[text.split("; ")[0] for text in operations.reasons[top]])
     st.caption("Дело это одна схема. Выберите дело квадратиком слева, и под списком откроются его операции и счета.")
-    case = pick(cases, CASES, "cases", height=400)
+    state = st.session_state
+    case = pick(cases, CASES, f"cases_{state.case_no}", height=400,
+                selection_default={"selection": {"rows": [state.case - 1] if state.get("case") else []}})
     case = cases.iloc[0] if case is None else case
-    st.subheader(f"Дело {case.number}. {case.case}")
+    number = int(case.number)
     inside = operations.loc[case.transactions.split()]
+    members = accounts[accounts.account.isin({*inside.sender_account, *inside.receiver_account})]
+    st.subheader(f"Дело {number}. {case.case}")
+    st.markdown(report.SCHEMES.get(case.case, ""))
+    near = {n: f"Дело {n}: {', '.join(a[:3])}{' и другие' if len(a) > 3 else ''}"
+            for n, a in report.related_cases(number, members.account, links).items()}
+    if near:
+        links_view("Счета этого дела есть ещё в других делах:", near, f"case_{number}_to", open_case)
+    else:
+        st.caption("Счета этого дела в других делах не встречаются. Магазины не считаем.")
+    download(f"Скачать отчёт по делу {number}", f"Отчёт по делу {number}", key="report_case",
+             data=report.case_report(number, cases, inside, members, links, state.marked, state.file.name))
     st.markdown("Операции дела по порядку времени")
     show(inside, RISKY_OPERATIONS)
     st.markdown("Счета дела")
-    members = accounts[accounts.account.isin({*inside.sender_account, *inside.receiver_account})]
-    marked = [a for a in members.account if a in st.session_state.marked]
+    marked = [a for a in members.account if a in state.marked]
     if marked:
         st.caption("Уже отмечены для проверки: " + ", ".join(marked))
-    accounts_view(members, f"case_{case.number}", int(case.number))
+    accounts_view(members, f"case_{number}", number)
 
 
 def operations_view(tx, cases):
@@ -169,14 +210,14 @@ def marked_view(accounts):
     accounts_view(accounts[accounts.account.isin(marked)], f"marked_{len(marked)}")
 
 
-def risks_tab(tx, accounts, cases):
+def risks_tab(tx, accounts, cases, links):
     """Вкладка «Риски»: дела, операции и счета, самые рискованные сверху."""
     st.info("Оценка риска подсказывает, что проверить в первую очередь. Это не обвинение: система может ошибаться, решение принимает человек.")
     st.caption("Риск от 0 до 100. Низкий 0–39, средний 40–69, высокий 70–100.")
     by_case, by_operation, by_account, by_mark = st.tabs(
         [f"Дела ({len(cases)})", f"Операции ({len(tx)})", f"Счета ({len(accounts)})", "Отмеченные"])
     with by_case:
-        cases_view(tx, accounts, cases)
+        cases_view(tx, accounts, cases, links)
     with by_operation:
         operations_view(tx, cases)
     with by_account:
@@ -185,7 +226,7 @@ def risks_tab(tx, accounts, cases):
         marked_view(accounts)
 
 
-def graph_tab(D, tx, accounts, cases, visible):
+def graph_tab(D, tx, accounts, cases, links, visible):
     """Вкладка «Граф»: выбранный счёт, его дело или след денег, соседи и отметка для проверки.
     Поля выбора рисуем всегда, иначе Streamlit их забудет. Сам граф только на открытой вкладке: в скрытой он не знает своего размера."""
     state = st.session_state
@@ -202,8 +243,12 @@ def graph_tab(D, tx, accounts, cases, visible):
     scheme = middle.selectbox("Что показать", schemes, key="scheme", format_func=lambda x: f"След денег операции {x}"
                               if isinstance(x, str) else f"Дело {x}. {cases.case[x - 1]}")
     steps = right.radio("Соседи счёта", list(STEPS), index=1, key="steps", format_func=STEPS.get, horizontal=True)
-    show(accounts[accounts.account == account], ACCOUNTS)
-    left, right = st.columns([1, 3], vertical_alignment="center")
+    row = accounts[accounts.account == account]
+    show(row, ACCOUNTS)
+    near = {n: f"Дело {n}. {cases.case[n - 1]}" for n in links.get(account, []) if n != scheme}
+    if near:
+        links_view(f"{account} есть {'в деле' if isinstance(scheme, str) else 'ещё в деле'}:", near, "graph_to", partial(open_graph, account))
+    left, middle, right = st.columns([2, 2, 5], vertical_alignment="center")
     marked = account in state.marked
     left.button("Снять отметку" if marked else "Отметить для проверки", key="mark", on_click=mark, args=(account,),
                 type="secondary" if marked else "primary", width="stretch")
@@ -211,6 +256,9 @@ def graph_tab(D, tx, accounts, cases, visible):
         right.markdown(f"**{account} отмечен для проверки.** Все отмеченные счета: вкладка «Риски», список «Отмеченные».")
     else:
         right.caption(ACCOUNTS_NOTE)
+    with middle:
+        download(f"Скачать отчёт по счёту {account}", f"Отчёт по счёту {account}", key="report_account",
+                 data=report.account_report(row.iloc[0], tx, accounts, cases, links, state.marked, state.file.name))
     if visible:
         case = None if isinstance(scheme, str) else cases.transactions[scheme - 1]
         start = D.id.index(case.split()[0] if case else scheme)
@@ -221,6 +269,7 @@ def graph_tab(D, tx, accounts, cases, visible):
 st.set_page_config(page_title="TRACE Lite", layout="wide")
 st.session_state.setdefault("marked", [])
 st.session_state.setdefault("file_no", 0)
+st.session_state.setdefault("case_no", 0)
 st.title("TRACE Lite")
 data, risks, graph = st.tabs(["Данные", "Риски", "Граф"], key="tab", on_change="rerun")
 with data:
