@@ -1,0 +1,19 @@
+.city {position: fixed; inset: 0; background: #141619; color: #eeeff1; font: 14px/20px "Golos Text", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums}
+canvas {display: block; width: 100%; height: 100%; user-select: none; -webkit-tap-highlight-color: transparent}
+.photo {background: #141619 url("app/static/november.webp") 62% 100% / cover no-repeat}
+.photo canvas, .photo .card {display: none}
+.card {position: absolute; left: 0; top: 0; width: max-content; max-width: min(300px, calc(100vw - 24px)); padding: 12px 16px; border-radius: 12px; background: rgba(28,31,35,.94); border: 1px solid rgba(238,239,241,.16);
+  box-shadow: 0 8px 24px rgba(0,0,0,.36); pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .16s cubic-bezier(.23,1,.32,1), visibility .16s}
+.card.on {opacity: 1; visibility: visible}
+.card.on.self {pointer-events: auto; cursor: pointer}
+.card p {margin: 0; color: #b4b9c1}
+.card p:empty {display: none}
+.card .sum {font-size: 20px; line-height: 28px; font-weight: 500; color: #eeeff1}
+.card .risk {color: #a0a5ae; font-weight: 500}
+.card .risk[data-kind="2"] {color: #ff7d6b}
+.card .risk[data-kind="1"] {color: #f0b850}
+.card .scheme {color: #eeeff1}
+.card .hint {margin-top: 4px; color: #7fb6e6}
+@media (max-height: 760px) and (min-width: 641px) {.photo {background-position: 62% calc(100% + 96px)}}
+@media (max-width: 640px) {.photo {background-size: auto 56dvh}}
+@media (prefers-reduced-motion: reduce) {.card {transition: none}}

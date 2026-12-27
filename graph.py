@@ -3,40 +3,29 @@
 Запуск:  python graph.py transactions.csv T000433     след одной операции
          python graph.py transactions.csv ACC0126     самая рискованная операция счёта
          python graph.py transactions.csv 1           дело целиком, номер строки в cases.csv
-Создаёт graph.html. В интерфейсе вызывайте draw() с path=None.
+Создаёт graph.html. Интерфейс берёт те же данные из scene() и рисует их через render().
 
 Цепочка и соседи это разные вопросы:
   trace()      куда ушли ИМЕННО ЭТИ деньги и откуда пришли (важны время и сумма)
   neighbors()  с кем счёт вообще связан (время не важно)
 """
-import re
+import base64
+import json
+import math
 import sys
 from collections import Counter, defaultdict
-from html import escape
+from functools import lru_cache
+from pathlib import Path
 
 import pandas as pd
 
 import risk
 
-COLORS = {"высокий": "#c8372d", "средний": "#d98e04", "низкий": "#7d8ea3"}
-DARK, GRAY = "#1f3a5f", "#b8c1cc"                                   # выбранное, соседи
+COLORS = {"высокий": "#ff7d6b", "средний": "#f0b850", "низкий": "#a0a5ae"}
+FOLDER = Path(__file__).resolve().parent
+CARD, CHIP = 176, 156                                               # ширина карточки счёта в следе и у соседа
 LONG = 6                                                            # столбик длиннее рисуем плотнее, иначе всё мелкое
-
-STYLE = """<style>
-body {margin: 0; height: 100vh; display: flex; flex-direction: column; background: white}
-.card {flex: 1; min-height: 0}
-#mynetwork {box-sizing: border-box}
-.vis-button {filter: grayscale(1)}
-div.vis-tooltip {font: 13px sans-serif !important; white-space: pre-line !important; max-width: 420px}
-center, .vis-up, .vis-down, .vis-left, .vis-right {display: none !important}
-</style>"""                                                         # граф занимает всё окно под подписью, из кнопок только масштаб
-SCRIPT = """<script>
-const show = () => network.fit();                                   // с учётом подписей: их размер известен только после первой отрисовки
-network.once("afterDrawing", show); [100, 500].forEach(ms => setTimeout(show, ms));
-window.addEventListener("resize", () => setTimeout(show, 100));
-for (const [name, k] of [["zoomIn", 1.3], ["zoomOut", 1 / 1.3]])    // обычный щелчок тоже меняет масштаб, а не только удержание
-  document.querySelector(".vis-" + name).addEventListener("click", () => network.moveTo({scale: k * network.getScale(), animation: {duration: 200}}));
-</script>"""
+GAP = 9                                                             # между лентами у края карточки, чтобы стрелки не слипались
 
 
 def trace(D, start, forward=True, window=48, min_share=0.05, max_steps=6):
@@ -99,99 +88,233 @@ def find(D, tx, target):
     return max(ids, key=lambda i: (tx.risk_score[i], D.amt[i]))
 
 
-def positions(D, ids):
-    """Слева источник, справа конец: деньги на картинке идут слева направо, назад возвращается только круг."""
+def columns(D, ids):
+    """Слева источник, справа конец: деньги на картинке идут слева направо, назад возвращается только круг.
+    Возвращает столбики счетов. Внутри столбика счёт стоит напротив тех, с кем он связан: так ленты меньше пересекаются."""
     level = {}
     for i in sorted(ids):
         a, b = D.src[i], D.dst[i]
         if a not in level:
             level[a] = level[b] - 1 if b in level else 0
         level.setdefault(b, level[a] + 1)
-    columns = defaultdict(list)
+    found = defaultdict(list)
     for a, x in level.items():
-        columns[x].append(a)
-    wide = 480 if max(map(len, columns.values())) > LONG else 330
-    return {a: (x * wide, (k - (len(L) - 1) / 2) * (72 if len(L) > LONG else 150)) for x, L in columns.items() for k, a in enumerate(L)}
+        found[x].append(a)
+    cols = [found[x] for x in sorted(found)]
+    near = defaultdict(list)
+    for i in ids:
+        near[D.src[i]].append(D.dst[i]); near[D.dst[i]].append(D.src[i])
+    for _ in range(4):
+        place = {a: k - (len(L) - 1) / 2 for L in cols for k, a in enumerate(L)}
+        for L in cols:
+            L.sort(key=lambda a: sum(place[b] for b in near[a]) / len(near[a]))
+    return cols
 
 
-def draw(D, tx, accounts, start, path="graph.html", window=48, case=None, account=None, steps=1):
-    """След операции назад и вперёд плюс соседи счёта серым пунктиром. Возвращает HTML.
+def wrap(text, width=21):
+    """Роль счёта в одну-две строки."""
+    lines = [""]
+    for word in text.split():
+        if lines[-1] and len(lines[-1]) + len(word) >= width:
+            lines.append("")
+        lines[-1] = f"{lines[-1]} {word}".strip()
+    return lines
 
-    case: номера операций через пробел из cases.csv. Тогда рисуем всё дело, а не след одной операции.
+
+def sign(D, ids, levels, size=(120, 60)):
+    """Рисунок схемы для списка дел: маленький граф без подписей. Точка это счёт, цвет точки его риск, линия это перевод, толщина линии сумма.
+    levels: счёт -> уровень риска. Круг рисуем кольцом, остальное слева направо, как на большом графе. Возвращает SVG."""
+    ids, cols, (w, h) = sorted(ids), columns(D, ids), size
+    level = {a: x for x, L in enumerate(cols) for a in L}
+    total = Counter()
+    for i in ids:
+        total[D.src[i], "out"] += D.amt[i]; total[D.dst[i], "in"] += D.amt[i]
+    scale, pairs, done = 9 / max(total.values()), Counter((D.src[i], D.dst[i]) for i in ids), Counter()
+    ring = all(len(L) == 1 for L in cols) and any(level[D.dst[i]] <= level[D.src[i]] for i in ids)
+    spot, dots, lines = {}, "", ""
+    for x, L in enumerate(cols):
+        step = min(17, (h - 12) / max(1, len(L) - 1))
+        for k, a in enumerate(L):
+            turn = math.pi * (1 + 2 * x / len(cols))
+            spot[a] = ((w / 2 + 38 * math.cos(turn), h / 2 + (h / 2 - 9) * math.sin(turn)) if ring
+                       else (8 + (w - 16) * x / max(1, len(cols) - 1), h / 2 + (k - (len(L) - 1) / 2) * step))
+            dots += f'<circle cx="{spot[a][0]:.1f}" cy="{spot[a][1]:.1f}" r="{min(5.5, step * 0.42):.1f}" fill="{COLORS[levels[a]]}"/>'
+    for n, i in enumerate(ids):
+        a, b = D.src[i], D.dst[i]
+        (x1, y1), (x2, y2), m = spot[a], spot[b], (spot[a][0] + spot[b][0]) / 2
+        if ring:
+            path = f"A38 {h / 2 - 9:.1f} 0 0 1 {x2:.1f} {y2:.1f}"
+        else:                                                       # несколько переводов одному счёту расходятся веером
+            bend = (done[a, b] - (pairs[a, b] - 1) / 2) * min(14, 64 / pairs[a, b]) + (26 if level[b] - level[a] != 1 else 0)
+            path = f"C{m:.1f} {y1 + bend:.1f} {m:.1f} {y2 + bend:.1f} {x2:.1f} {y2:.1f}"
+        done[a, b] += 1
+        lines += f'<path d="M{x1:.1f} {y1:.1f}{path}" stroke-width="{max(1.4, D.amt[i] * scale):.1f}" pathLength="1" style="animation-delay:{0.1 + 0.4 * n / len(ids):.2f}s"/>'
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><g fill="none" stroke="#7fb6e6" stroke-opacity=".62">{lines}</g>{dots}</svg>')
+
+
+def scene(D, tx, accounts, start, window=48, case=None, account=None, steps=1, title=None):
+    """Всё, что нарисовано на графе: карточки счетов, ленты переводов и соседи. Рисует это assets/flow.html.
+
+    case: номера операций через пробел из cases.csv. Тогда показываем всё дело, а не след одной операции.
     account: выбранный счёт, он есть в следе или в деле. Обводим его и показываем его соседей на steps шагов (0, 1 или 2).
     Без account соседей показываем у получателя операции, а в деле не показываем совсем."""
-    from pyvis.network import Network
     ahead, rest = trace(D, start, True, window)
     back, _ = trace(D, start, False, window)
-    money = {i: m for part in (back, ahead) for i, (_, m) in part.items()}
+    money = {i: float(m) for part in (back, ahead) for i, (_, m) in part.items()}
     if case:
         ids = [D.id.index(x) for x in case.split()]
-        money, rest = {i: D.amt[i] for i in ids}, {}
+        money, rest = {i: float(D.amt[i]) for i in ids}, {}
     info = accounts.set_index("account")
-    net = Network(height="100%", width="100%", directed=True, cdn_resources="in_line")
-    net.set_options('{"physics": {"enabled": false}, "interaction": {"zoomView": false, "navigationButtons": true, "hover": true}}')
+    order, cols = sorted(money), columns(D, money)
+    level = {a: x for x, L in enumerate(cols) for a in L}
 
-    def node(a, x, y, main=True, tight=False):
-        r = info.loc[a]
-        role = "\n" + r.role if main and r.role != "обычный" else ""
-        text = f"{a}, риск {r.risk_score}{role}" if tight else f"{a}\nриск {r.risk_score}" + role.replace(", ", ",\n")
-        if main and a in rest:
-            text += f"\nосело до {risk.tenge(rest[a])}"
-        color = {"background": COLORS[r.level], "border": DARK if a == account else COLORS[r.level]}
-        net.add_node(a, label=text, x=x, y=y, shape="dot", size=14 if tight else 24 if main else 10, borderWidth=6 if a == account else 1,
-                     color=color | {"hover": color, "highlight": color},     # при наведении и щелчке цвет риска не меняется
-                     title=f"{a}: риск {r.risk_score}, {r.level}\n{r.role}\n{r.reasons}", font={"size": 13 if tight else 15 if main else 11, "background": "white"})
+    # ---------- ленты: толщина это сумма ----------
+    sides = defaultdict(list)                                       # (счёт, "out" или "in") -> операции
+    for i in order:
+        sides[D.src[i], "out"].append(i); sides[D.dst[i], "in"].append(i)
+    scale = 58 / max(sum(money[i] for i in L) for L in sides.values())
+    wide = {i: max(2.5, money[i] * scale) for i in order}
+    pairs = Counter((D.src[i], D.dst[i]) for i in order)
+    apart = {i: 44 if pairs[D.src[i], D.dst[i]] > 1 else 0 for i in order}      # переводы одному счёту расходятся, чтобы подписи не слиплись
 
-    place = positions(D, money)
-    column = Counter(x for x, _ in place.values())
-    for a, (x, y) in place.items():
-        node(a, x, y, tight=column[x] > LONG)
-    pairs, used, loop = Counter((D.src[i], D.dst[i]) for i in money), Counter(), False
-    for k, i in enumerate(sorted(money), 1):
-        a, b = D.src[i], D.dst[i]
-        part = f" из {risk.tenge(D.amt[i])}" if money[i] < 0.99 * D.amt[i] else ""
-        when, total = f"{k}. {D.df.timestamp[i]:%d.%m %H:%M}", f"{risk.tenge(money[i])}{part}"
-        label, align, bend = f"{when}{', ' if column[place[a][0]] > LONG else chr(10)}{total}", "top", 0.12
-        if pairs[a, b] > 1:                                         # несколько переводов одному счёту: каждый своей дугой
-            label, bend = f"{when}, {total}", 0.2 * used[a, b] - 0.2
-            used[a, b] += 1
-        elif place[b][0] <= place[a][0]:                            # деньги вернулись: дуга под подписями счетов
-            align, bend, loop = "horizontal", 300 / max(330, place[a][0] - place[b][0]), True
-        net.add_edge(a, b, label=label, title=f"{D.id[i]}: риск {tx.risk_score[i]}\n{tx.reasons[i]}", width=5 if i == start else 3,
-                     color=DARK if i == start else "#5b7ba3", font={"size": 12, "align": align, "vadjust": 0 if align == "horizontal" else -12, "background": "none" if pairs[a, b] > 1 else "white"},
-                     smooth={"type": "curvedCW" if bend >= 0 else "curvedCCW", "roundness": abs(bend)})
+    def span(L):
+        return sum(max(wide[i], apart[i]) for i in L) + GAP * (len(L) - 1)
 
-    who, shown = account or D.dst[start], 0                         # чьих соседей показываем
+    # ---------- карточки ----------
+    nodes, spot = [], {}
+    gap = {5: 158, 6: 132}.get(len(cols), 210 if len(cols) < 5 else 118)
+    for x, L in enumerate(cols):
+        sizes, space = [], 14 if len(L) > LONG else 34
+        for a in L:
+            role = info.role[a]
+            lines = wrap(role) if role != "обычный" else []
+            if a in rest:
+                lines.append(f"осело до {risk.tenge(rest[a])}")
+            text = 16 + 18 * len(lines) + 13
+            sizes.append((a, lines, text, max(text + 26, span(sides[a, "out"]) + 20, span(sides[a, "in"]) + 20)))
+        y = -(sum(s[3] for s in sizes) + space * (len(L) - 1)) / 2
+        for a, lines, text, h in sizes:
+            spot[a] = (x * (CARD + gap), y, h)
+            nodes.append({"id": a, "x": x * (CARD + gap), "y": y, "w": CARD, "h": h, "text": text, "lines": lines})
+            y += h + space
+    low = max(y + h for _, y, h in spot.values())
+
+    # ---------- откуда и куда идёт каждая лента ----------
+    port = {}
+    for (a, side), L in sides.items():
+        other = D.dst if side == "out" else D.src
+        x, y, h = spot[a]
+        at = y + h / 2 - span(L) / 2
+        # снизу выходят ленты, которые пойдут в обход: через столбик или назад
+        for i in sorted(L, key=lambda i: (level[D.dst[i]] - level[D.src[i]] != 1, spot[other[i]][1], i)):
+            room = max(wide[i], apart[i])
+            port[i, side] = (x + (CARD if side == "out" else 0), at + room / 2)
+            at += room + GAP
+    flows, lane = [], low + 46
+    zero = pd.Timestamp(0)
+    for k, i in enumerate(order, 1):
+        a, b, p, q = D.src[i], D.dst[i], port[i, "out"], port[i, "in"]
+        out, inn = len(sides[a, "out"]), len(sides[b, "in"])
+        flow = {"k": k, "id": D.id[i], "a": a, "b": b, "w": wide[i], "start": i == start, "time": f"{D.df.timestamp[i]:%d.%m %H:%M}",
+                "t": (D.df.timestamp[i].tz_localize(None) - zero).total_seconds(), "gap": risk.duration(D.t[i] - D.t[order[k - 2]]) if k > 1 else "",
+                "sum": risk.tenge(money[i]), "of": f"из {risk.tenge(D.amt[i])}" if money[i] < 0.99 * D.amt[i] else "",
+                "risk": int(tx.risk_score[i]), "reasons": tx.reasons[i].split("; "),
+                "at": 0.5 if pairs[a, b] > 1 or out == inn else 0.5 + (0.24 if max(out, inn) > 4 else 0.12) * (1 if out > inn else -1)}
+        if level[b] <= level[a]:                                    # деньги вернулись: лента идёт назад под всеми карточками
+            flow |= {"back": True, "path": [p, (p[0] + 44, p[1]), (p[0] + 44, lane), (q[0] - 44, lane), (q[0] - 44, q[1]), q], "mid": (p[0] + q[0]) / 2}
+            lane += wide[i] + 46
+        else:
+            path = [p]
+            for x in range(level[a] + 1, level[b]):                 # счета между ними обходим снизу, чтобы лента не пряталась за чужой карточкой
+                left = x * (CARD + gap)
+                y = p[1] + (q[1] - p[1]) * (x - level[a]) / (level[b] - level[a])
+                near_card = [spot[c] for c in cols[x] if spot[c][1] - 30 < y < spot[c][1] + spot[c][2] + 30]
+                if near_card:
+                    y = max(s[1] + s[2] for s in (spot[c] for c in cols[x])) + 34 + wide[i] / 2
+                    low, lane = max(low, y + wide[i] / 2), max(lane, y + wide[i] / 2 + 46)
+                    path += [(left - 10, y), (left + CARD + 10, y)]
+            flow |= {"path": [*path, q]}
+        flows.append(flow)
+    if lane > low + 46:
+        low = max(low, lane - 20)
+
+    # ---------- соседи ----------
+    who = account or D.dst[start]                                   # чьих соседей показываем
     near = neighbors(D, who, steps if account or not case else 0)   # в деле без выбранного счёта соседи только мешают
-    near = near[~near.account.isin(place)].assign(risk=lambda t: t.account.map(info.risk_score))
-    y = max(y for _, y in place.values()) + (250 if loop else 190)
+    near = near[~near.account.isin(spot)].assign(risk=lambda t: t.account.map(info.risk_score))
+    width = len(cols) * (CARD + gap) - gap
+    row = max(5, min(8, int((width + 14) // (CHIP + 14))))
+    chips, titles, known, y = [], [], set(spot), low + 96
     for step, limit in ((1, 12), (2, 24)):
         rows = near[near.step == step].sort_values(["risk", "amount"], ascending=False)
-        rows["via"] = [next((v for v in x.split(", ") if v in place), "") for x in rows.via]     # через кого связан
+        rows = rows.assign(via=[next((v for v in x.split(", ") if v in known), "") for x in rows.via])    # через кого связан
         rows = rows[rows.via != ""].head(limit)                     # рисуем только соседей тех счетов, что есть на картинке
-        rows = rows.iloc[sorted(range(len(rows)), key=lambda k: place[rows.via.iloc[k]][0])]     # поближе к своему счёту
-        shown += len(rows)
-        middle = sum(place[v][0] for v in rows.via) / max(1, len(rows))
-        for k, n in enumerate(rows.itertuples()):
-            place[n.account] = (middle + (k - (len(rows) - 1) / 2) * (105 if step == 1 else 75), y + 45 * (k % (2 if step == 1 else 3)))
-            node(n.account, *place[n.account], main=False)
-            ways = [(a, b, D.pair[a, b]) for a, b in ((n.via, n.account), (n.account, n.via)) if (a, b) in D.pair]     # только эта пара: сосед бывает связан через несколько счетов
-            net.add_edge(*ways[0][:2], dashes=True, width=1, color=GRAY, arrows="to, from" if len(ways) > 1 else "to",
-                         title="\n".join(f"{a} → {b}: {risk.plural(len(ids), 'перевод', 'перевода', 'переводов')}, всего {risk.tenge(D.amt[ids].sum())}" for a, b, ids in ways))
-        y += 190 if len(rows) else 0
+        found = list(rows.itertuples())
+        if not found:
+            break
+        middle = {c["id"]: c["x"] for c in chips} | {a: s[0] for a, s in spot.items()}
+        found.sort(key=lambda n: middle[n.via])                     # поближе к своему счёту
+        left = width / 2 - (min(row, len(found)) * (CHIP + 14) - 14) / 2
+        titles.append({"x": left, "y": y - 14, "text": f"Другие соседи счёта {who}" if step == 1 else "Их соседи, ещё на шаг дальше"})
+        for k, n in enumerate(found):
+            sent, got = D.pair.get((n.account, n.via), []), D.pair.get((n.via, n.account), [])            # только эта пара: сосед бывает связан через несколько счетов
+            ways = [f"{a} → {b}: {risk.plural(len(L), 'перевод', 'перевода', 'переводов')}, всего {risk.tenge(D.amt[L].sum())}"
+                    for a, b, L in ((n.account, n.via, sent), (n.via, n.account, got)) if L]
+            text = "в обе стороны" if sent and got else f"прислал {risk.tenge(D.amt[sent].sum())}" if sent else f"получил {risk.tenge(D.amt[got].sum())}"
+            chips.append({"id": n.account, "via": n.via, "x": left + k % row * (CHIP + 14), "y": y + k // row * 66, "w": CHIP, "h": 50, "text": 29,
+                          "lines": [text], "sent": bool(sent), "got": bool(got), "ways": ways})
+        known |= {n.account for n in found}
+        y += ((len(found) - 1) // row + 1) * 66 + 62
 
-    if shown:
-        gray = f"Серый пунктир: другие соседи счёта {escape(who)}" + (f", показаны {shown} из {len(near)}, сначала рискованные. " if shown < len(near) else ". ")
-    else:
-        gray = f"Других соседей у счёта {escape(who)} на таком расстоянии нет. " if account and steps else ""
-    head = (f"<div style='font:15px sans-serif;padding:10px 14px'><b>{'Дело с операцией' if case else 'След операции'} {escape(D.id[start])}</b>: {risk.plural(len(money), 'перевод', 'перевода', 'переводов')}. "
-            f"Цифра на стрелке это порядок по времени. {gray}<br>"
-            f"Риск: <b style='color:{COLORS['высокий']}'>высокий</b>, <b style='color:{COLORS['средний']}'>средний</b>, "
-            f"<b style='color:{COLORS['низкий']}'>низкий</b>. {'' if case else 'Суммы следа это оценка сверху. '}Граф показывает, что проверить, и не доказывает вину.</div>")
-    html = net.generate_html().replace("<body>", "<body>" + head, 1)
-    html = re.sub(r'<link\s[^>]*bootstrap[^>]*>|<script\s[^>]*bootstrap[^>]*></script>', "", html)     # граф работает и без интернета
-    html = html.replace("</head>", STYLE + "</head>", 1)
-    html = html.replace("</body>", SCRIPT + "</body>", 1)
+    # ---------- подписи ----------
+    note = f"{risk.plural(len(money), 'перевод', 'перевода', 'переводов')}, {risk.plural(len(spot), 'счёт', 'счёта', 'счетов')}. Деньги идут слева направо{' и возвращаются' if any('back' in f for f in flows) else ''}."
+    if chips:
+        note += f" Внизу другие соседи счёта {who}" + (f": показаны {len(chips)} из {len(near)}, сначала рискованные." if len(chips) < len(near) else ".")
+    elif account and steps:
+        note += f" Других соседей у счёта {who} на таком расстоянии нет."
+    legend = [["высокий", "Высокий риск"], ["средний", "Средний"], ["низкий", "Низкий"], ["", "Толщина ленты: сумма. Цифра: порядок по времени"],
+              ["", ("" if case else "Суммы следа это оценка сверху. ") + "Граф показывает, что проверить, и не доказывает вину"]]
+    boxes = [(c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]) for c in nodes + chips]
+    boxes += [(x - 24, y - 24, x + 24, y + 24) for f in flows for x, y in f["path"][1:-1]]
+    x0, y0, x1, y1 = min(b[0] for b in boxes) - 28, min(b[1] for b in boxes) - 28, max(b[2] for b in boxes) + 28, max(b[3] for b in boxes) + 28
+    used = [*spot, *(c["id"] for c in chips)]
+    return {"title": title or f"{'Дело с операцией' if case else 'След денег операции'} {D.id[start]}", "note": note, "legend": legend,
+            "accounts": {a: {"risk": int(info.risk_score[a]), "level": info.level[a], "role": info.role[a], "reasons": info.reasons[a].split("; ")} for a in used},
+            "nodes": nodes, "flows": flows, "near": chips, "titles": titles, "chosen": account, "center": D.src[start], "box": [x0, y0, x1 - x0, y1 - y0]}
+
+
+@lru_cache
+def template(name):
+    """Страница из assets вместе со шрифтом: работает без интернета и открывается отдельным файлом."""
+    config = (FOLDER / ".streamlit" / "config.toml").read_text(encoding="utf-8")
+    fonts = ""
+    for part in config.split("[[theme.fontFaces]]")[1:]:            # список файлов шрифта один на всё приложение
+        face = {k: v.strip('"') for k, v in (line.split(" = ", 1) for line in part.strip().splitlines() if " = " in line)}
+        data = base64.b64encode((FOLDER / "static" / "fonts" / face["url"].rsplit("/", 1)[1]).read_bytes()).decode()
+        fonts += (f"@font-face {{font-family: '{face['family']}'; font-weight: {face['weight']}; unicode-range: {face['unicodeRange']}; "
+                  f"src: url(data:font/woff2;base64,{data}) format('woff2')}}\n")
+    return (FOLDER / "assets" / name).read_text(encoding="utf-8").replace("/*FONTS*/", fonts)
+
+
+def page(name, picture):
+    """HTML страницы с данными. Номера счетов приходят из чужого файла, поэтому знак < внутри данных экранируем."""
+    return template(name).replace("/*SCENE*/null", json.dumps(picture, ensure_ascii=False).replace("<", "\\u003c"))
+
+
+def render(picture):
+    return page("flow.html", picture)
+
+
+def height(picture, width=1240):
+    """Высота окна, в которой надписи графа остаются читаемыми."""
+    _, _, w, h = picture["box"]
+    clock = 82 if len(picture["flows"]) > 1 else 0                  # шкала времени под графом
+    return round(clock + max(300, min(1100, 150 + h * max(0.66, min(1.12, width / w)))))
+
+
+def draw(D, tx, accounts, start, path="graph.html", **options):
+    """Рисует граф и возвращает HTML. Параметры те же, что у scene()."""
+    html = render(scene(D, tx, accounts, start, **options))
     if path:
         with open(path, "w", encoding="utf-8") as f:
             f.write(html)

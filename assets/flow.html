@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Граф движения денег</title>
+<style>
+/*FONTS*/
+:root {--bg: #141619; --card: #22262b; --line: rgba(238,239,241,.12); --ink: #eeeff1; --soft: #b4b9c1; --mute: #a0a5ae;
+  --flow: #7fb6e6; --high: #ff7d6b; --mid: #f0b850; --low: #a0a5ae; --ease: cubic-bezier(.22,1,.36,1)}
+* {box-sizing: border-box}
+html, body {margin: 0; height: 100%; background: var(--bg); overflow: hidden; overscroll-behavior: contain}
+body {font: 14px/20px "Golos Text", "Segoe UI", sans-serif; color: var(--ink); font-variant-numeric: tabular-nums; display: flex; flex-direction: column;
+  border: 1px solid var(--line); border-radius: 14px}
+header {display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; padding: 20px 20px 0 24px}
+h1 {font-size: 18px; line-height: 24px; font-weight: 500; margin: 0; text-wrap: balance}
+header > div:first-child {flex: 1 1 280px; min-width: 0}
+header p {margin: 4px 0 0; color: var(--soft); overflow-wrap: anywhere; max-width: 900px; text-wrap: pretty}
+.tools {display: flex; flex-wrap: wrap; gap: 8px}
+button {font: 500 14px/20px "Golos Text", "Segoe UI", sans-serif; color: var(--ink); background: #22262b; border: 1px solid var(--line); border-radius: 8px;
+  height: 36px; min-width: 36px; padding: 0 12px; flex: none; white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  touch-action: manipulation; transition: background-color .15s var(--ease), border-color .15s var(--ease), transform .12s var(--ease)}
+button:hover {background: #2d3238; border-color: rgba(238,239,241,.24)}
+button:active {transform: scale(.97)}
+.node:focus, .flow:focus, button:focus-visible {outline: none}
+.node:focus-visible .face, .lit .pill {stroke: var(--ink); stroke-width: 2}
+button:focus-visible {box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--flow)}
+.icon {padding: 0}
+#stage {flex: 1; min-height: 0; width: 100%; display: block; cursor: grab; touch-action: pan-y; user-select: none}
+#stage.drag {cursor: grabbing}
+text {font-family: "Golos Text", "Segoe UI", sans-serif; fill: var(--ink)}
+.band, .flow, .near, .node {transition: opacity .18s var(--ease)}
+.band {fill: none; stroke: var(--flow); stroke-opacity: .42}
+.start .band {stroke-opacity: .8}
+.head {fill: var(--flow)}
+.flow {cursor: default}
+.flow:hover .band, .flow:focus-visible .band {stroke-opacity: 1}
+.pill {fill: var(--bg); stroke: var(--line)}
+.face {fill: var(--card); stroke: var(--line)}
+.main:hover .face, .chip:hover .face {fill: #2b3036}
+.chosen .face {stroke: var(--ink); stroke-width: 2.5}
+.near path {fill: none; stroke: #7d848f; stroke-opacity: .5; stroke-width: 1.25; stroke-dasharray: 3 5}
+.near .tip {fill: #7d848f; stroke: none}
+.chip .face {fill: #1a1d21}
+.faded {opacity: .16}
+.wait {opacity: .1; pointer-events: none}
+.now .band {stroke-opacity: .8}
+#clock {flex: none; height: 82px; margin: 0 0 4px; cursor: ew-resize; touch-action: pan-y; user-select: none; -webkit-tap-highlight-color: transparent; border-radius: 10px; outline: none}
+#clock[hidden] {display: none}
+#clock svg {width: 100%; height: 100%; display: block}
+.rail, .gone {stroke-width: 2; stroke: #3a4048}
+.gone {stroke: var(--flow)}
+.tick circle {fill: #2b3037; stroke: var(--bg); stroke-width: 3; transition: fill .18s var(--ease)}
+.tick text {fill: var(--soft); transition: fill .18s var(--ease)}
+.tick.on circle {fill: var(--flow)}
+.tick.on text {fill: #141619}
+.tick.lit circle {stroke: var(--ink); stroke-width: 2}
+.mark rect {fill: var(--ink); transition: fill .15s var(--ease)}
+.mark text {fill: #141619}
+.stem {stroke: var(--ink); stroke-width: 2; stroke-linecap: round}
+#clock:hover .mark rect, .held .mark rect {fill: #fff}
+#clock:focus-visible {box-shadow: inset 0 0 0 2px var(--flow)}
+#play {min-width: 184px}
+footer {display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 0 24px 18px; color: var(--mute); font-size: 13px}
+footer span {display: inline-flex; align-items: center; gap: 8px}
+footer i {width: 9px; height: 9px; border-radius: 3px; flex: none}
+#tip {position: fixed; z-index: 3; max-width: min(380px, calc(100vw - 24px)); padding: 12px 16px; border-radius: 10px; background: #2a2e34; border: 1px solid rgba(238,239,241,.18);
+  box-shadow: 0 8px 24px rgba(0,0,0,.36); pointer-events: none; opacity: 0; transition: opacity .14s var(--ease); font-size: 13px; line-height: 19px; color: #d5d8dd; overflow-wrap: anywhere}
+#tip.on {opacity: 1}
+#tip b {display: block; font-weight: 500; font-size: 14px; color: var(--ink); margin-bottom: 4px}
+#tip ul {margin: 6px 0 0; padding: 0 0 0 16px}
+@media (max-width: 640px) {header {padding: 16px 16px 0} footer {padding: 0 16px 14px; gap: 4px 16px} .tools {gap: 4px} button {font-size: 13px} button:not(.icon) {padding: 0 8px} #play {min-width: 160px}
+  html {overflow-y: auto} body {height: auto; min-height: 100%} #stage {flex: 1 0 300px; min-height: 300px}}
+@media (prefers-reduced-motion: reduce) {* {transition: none !important}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1 id="title"></h1><p id="note" aria-live="polite"></p></div>
+  <div class="tools">
+    <button id="play" type="button">Показать по порядку</button>
+    <button id="out" class="icon" type="button" aria-label="Уменьшить"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <button id="in" class="icon" type="button" aria-label="Увеличить"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+    <button id="all" type="button">Весь граф</button>
+  </div>
+</header>
+<svg id="stage" role="group" aria-label="Граф: карточки это счета, ленты это переводы слева направо"></svg>
+<div id="clock" role="slider" tabindex="0" aria-label="Шкала времени: сколько переводов показано" aria-valuemin="1" hidden></div>
+<footer id="legend"></footer>
+<div id="tip" role="tooltip"></div>
+<script type="module">
+const S = /*SCENE*/null;
+const COLOR = {"высокий": "var(--high)", "средний": "var(--mid)", "низкий": "var(--low)"};
+const $ = id => document.getElementById(id), stage = $("stage"), tip = $("tip");
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const el = (name, attrs = {}, parent) => {
+  const x = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const k in attrs) x.setAttribute(k, attrs[k]);
+  if (parent) parent.append(x);
+  return x;
+};
+const write = (parent, x, y, text, size, attrs = {}) => {           // текст только через textContent: номера счетов приходят из чужого файла
+  const t = el("text", {x, y, "font-size": size, ...attrs}, parent);
+  t.textContent = text;
+  return t;
+};
+const fit = (t, width) => {                                         // длинный номер счёта сокращаем в середине
+  const s = t.textContent;
+  for (let n = s.length - 2; n > 5 && t.getComputedTextLength() > width; n--) t.textContent = s.slice(0, Math.ceil(n / 2)) + "…" + s.slice(-Math.floor(n / 2));
+};
+
+$("title").textContent = S.title;
+$("note").textContent = S.note;
+for (const [mark, text] of S.legend) {
+  const row = document.createElement("span");
+  if (mark) { const dot = document.createElement("i"); dot.style.background = COLOR[mark]; row.append(dot); }
+  row.append(text);
+  $("legend").append(row);
+}
+
+// ---------- рисунок ----------
+// ширину надписей можно измерить, только когда граф виден и шрифт загружен
+await Promise.all([document.fonts.load('500 14px "Golos Text"', "Ая0₸№→…"),
+  new Promise(done => new ResizeObserver((_, watch) => { if (stage.clientWidth) { watch.disconnect(); done(); } }).observe(stage))]);
+const world = el("g", {}, stage), layer = n => el("g", {class: n}, world);
+const nearLayer = layer("nears"), flowLayer = layer("flows"), nodeLayer = layer("nodes"), labelLayer = layer("labels");
+const nodes = {}, flows = [], links = [];
+
+function line(points, r) {                                          // ломаная с круглыми углами: по ней деньги возвращаются в круге
+  let d = `M${points[0]}`;
+  for (let i = 1; i < points.length - 1; i++) {
+    const [a, b, c] = [points[i - 1], points[i], points[i + 1]];
+    const cut = (p, q) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, k = Math.min(r, l / 2) / l; return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]; };
+    d += `L${cut(b, a)}Q${b} ${cut(b, c)}`;
+  }
+  return d + `L${points.at(-1)}`;
+}
+const smooth = p => p.slice(1).reduce((d, q, i) => { const a = p[i], m = (a[0] + q[0]) / 2; return d + `C${m} ${a[1]} ${m} ${q[1]} ${q}`; }, `M${p[0]}`);
+
+for (const f of S.flows) {
+  const g = el("g", {class: "flow" + (f.start ? " start" : ""), tabindex: 0, role: "img", "aria-label": `${f.k}. ${f.time}, ${f.a} перевёл ${f.b} ${f.sum}`}, flowLayer);
+  const tipSize = Math.max(7, f.w * .5 + 4), end = f.path.at(-1), body = f.path.slice(0, -1).concat([[end[0] - tipSize - 1, end[1]]]);
+  const band = el("path", {class: "band", d: f.back ? line(body, 26 + f.w / 2) : smooth(body), "stroke-width": f.w, pathLength: 1}, g);
+  el("path", {d: band.getAttribute("d"), fill: "none", stroke: "transparent", "stroke-width": Math.max(18, f.w)}, g);     // попасть мышью в тонкую ленту
+  const head = el("path", {class: "head", d: `M${end[0] - tipSize - 2} ${end[1] - tipSize}L${end[0] - 1} ${end[1]}L${end[0] - tipSize - 2} ${end[1] + tipSize}Z`}, g);
+  const label = el("g", {class: "flow"}, labelLayer);
+  const p = f.back ? {x: f.mid, y: f.path[2][1]} : band.getPointAtLength(band.getTotalLength() * f.at);
+  const pill = el("rect", {class: "pill", rx: 8}, label);
+  const top = write(label, 0, -3, "", 14, {"text-anchor": "middle", "font-weight": 500});
+  const number = el("tspan", {fill: "var(--flow)"}, top); number.textContent = f.k + "\u2002";
+  el("tspan", {}, top).textContent = f.sum;
+  const time = write(label, 0, 14, f.time, 12, {"text-anchor": "middle", fill: "var(--soft)"});
+  const part = f.of && write(label, 0, 30, f.of, 12, {"text-anchor": "middle", fill: "var(--soft)"});      // дальше ушла не вся сумма перевода
+  const w = Math.max(...[top, time, part].map(t => t ? t.getComputedTextLength() : 0)) + 20;
+  for (const [k, v] of Object.entries({x: -w / 2, y: -20, width: w, height: part ? 58 : 42})) pill.setAttribute(k, v);
+  label.setAttribute("transform", `translate(${p.x} ${p.y})`);
+  flows.push({...f, g, band, head, label});
+}
+
+function card(n, main) {
+  const a = S.accounts[n.id], g = el("g", {class: `node ${main ? "main" : "chip"}${n.id === S.chosen ? " chosen" : ""}`, tabindex: 0, role: "img",
+    "aria-label": `${n.id}, риск ${a.risk}, ${a.level}, ${a.role}`, transform: `translate(${n.x} ${n.y})`}, nodeLayer);
+  el("rect", {class: "face", width: n.w, height: n.h, rx: main ? 12 : 9}, g);
+  const pad = main ? 14 : 11, size = main ? 16 : 13;
+  let y = (n.h - n.text) / 2 + size - 2;
+  const score = write(g, n.w - pad, y, a.risk, size, {"text-anchor": "end", "font-weight": 600, style: `fill:${COLOR[a.level]}`});
+  fit(write(g, pad, y, n.id, size, {"font-weight": 500}), n.w - pad * 2 - 12 - score.getComputedTextLength());
+  for (const s of n.lines) fit(write(g, pad, y += main ? 18 : 16, s, main ? 13 : 12, {style: "fill:var(--soft)"}), n.w - pad * 2);
+  if (main) {
+    el("rect", {x: pad, y: y + 10, width: n.w - pad * 2, height: 3, rx: 1.5, fill: "rgba(238,239,241,.12)"}, g);
+    el("rect", {x: pad, y: y + 10, width: (n.w - pad * 2) * a.risk / 100, height: 3, rx: 1.5, style: `fill:${COLOR[a.level]}`}, g);
+  }
+  nodes[n.id] = {...n, g};
+}
+S.nodes.forEach(n => card(n, true));
+S.near.forEach(n => card(n, false));
+for (const n of S.near) {
+  const v = nodes[n.via], x1 = v.x + v.w / 2, y1 = v.y + v.h, x2 = n.x + n.w / 2, y2 = n.y, m = (y1 + y2) / 2;
+  const g = el("g", {class: "near"}, nearLayer);
+  el("path", {d: `M${x1} ${y1}C${x1} ${m} ${x2} ${m} ${x2} ${y2}`}, g);
+  const mark = (x, y, up) => el("path", {class: "tip", d: `M${x - 4} ${y + (up ? 7 : -7)}L${x} ${y}L${x + 4} ${y + (up ? 7 : -7)}Z`}, g);
+  if (n.got) mark(x2, y2, false);
+  if (n.sent) mark(x1, y1, true);
+  links.push({a: n.id, b: n.via, g});
+}
+for (const t of S.titles) write(labelLayer, t.x, t.y, t.text, 13, {style: "fill:var(--mute)"});
+
+// ---------- подсказка: мышь, клавиатура, касание ----------
+let pinned = null;
+function hint(owner, title, rows) {
+  const show = e => {
+    const list = document.createElement("ul"), name = document.createElement("b");
+    name.textContent = title;
+    tip.replaceChildren(name);
+    rows[0] && tip.append(rows[0]);
+    for (const r of rows[1]) { const li = document.createElement("li"); li.textContent = r; list.append(li); }
+    rows[1].length && tip.append(list);
+    const r = owner.getBoundingClientRect(), x = e && e.clientX ? e.clientX + 16 : r.left + r.width / 2;
+    let y = e && e.clientY ? e.clientY + 16 : r.bottom + 8;
+    tip.classList.add("on");
+    if (y + tip.offsetHeight + 12 > innerHeight) y = (e && e.clientY ? e.clientY : r.top) - tip.offsetHeight - 16;      // внизу окна подсказка встаёт над мышью
+    tip.style.left = Math.max(12, Math.min(x, innerWidth - tip.offsetWidth - 12)) + "px";
+    tip.style.top = Math.max(12, Math.min(y, innerHeight - tip.offsetHeight - 12)) + "px";
+  };
+  return {show, hide: () => tip.classList.remove("on")};
+}
+function focusOn(ids, keep) {                                       // остаётся только то, что связано с выбранным
+  for (const f of flows) { const on = !ids || keep(f); f.label.classList.toggle("lit", !!ids && ids.flow === f); f.tick?.classList.toggle("lit", !!ids && ids.flow === f); f.g.classList.toggle("faded", !on); f.label.classList.toggle("faded", !on); }
+  for (const l of links) l.g.classList.toggle("faded", !!ids && !(ids.has(l.a) && ids.has(l.b)));
+  for (const id in nodes) nodes[id].g.classList.toggle("faded", !!ids && !ids.has(id));
+}
+function bind(g, h, on) {
+  const enter = e => { if (!playing && !drag && !held) { on(); h.show(e); } }, leave = () => { if (pinned !== g) { focusOn(null); h.hide(); } };
+  g.addEventListener("pointerenter", enter); g.addEventListener("pointermove", e => !drag && !playing && !held && h.show(e)); g.addEventListener("pointerleave", leave);
+  g.addEventListener("focus", () => g.matches(":focus-visible") && enter()); g.addEventListener("blur", leave);
+}
+let playing = null, drag = null;
+for (const id in nodes) {
+  const a = S.accounts[id], ids = new Set([id]);
+  for (const f of flows) if (f.a === id || f.b === id) { ids.add(f.a); ids.add(f.b); }
+  for (const l of links) if (l.a === id || l.b === id) { ids.add(l.a); ids.add(l.b); }
+  const extra = S.near.find(n => n.id === id);
+  bind(nodes[id].g, hint(nodes[id].g, `${id}: риск ${a.risk}, ${a.level}`, [extra ? extra.ways.join("\n") : a.role, a.reasons]), () => focusOn(ids, f => f.a === id || f.b === id));
+}
+for (const f of flows) {
+  const h = hint(f.g, `${f.id}: ${f.a} → ${f.b}`, [`${f.time}, ${f.sum}${f.of && " " + f.of}. Риск ${f.risk}`, f.reasons]);
+  f.hint = h; f.focus = () => focusOn(Object.assign(new Set([f.a, f.b]), {flow: f}), x => x === f);
+  for (const g of [f.g, f.label]) bind(g, h, f.focus);
+}
+addEventListener("keydown", e => { if (e.key === "Escape") { focusOn(null); tip.classList.remove("on"); } });
+
+// ---------- масштаб и движение ----------
+const [bx, by, bw, bh] = S.box;
+let k = 1, x = 0, y = 0;
+const place = () => world.setAttribute("transform", `translate(${x} ${y}) scale(${k})`);
+function whole(limit = 0) {                                         // весь граф, но не мельче limit: тогда в центре выбранный счёт
+  const W = stage.clientWidth, H = stage.clientHeight;
+  if (!W || !H) return;
+  k = Math.max(limit, Math.min(1.12, W / bw, H / bh));
+  x = (W - bw * k) / 2 - bx * k; y = (H - bh * k) / 2 - by * k;
+  const c = nodes[S.chosen] || nodes[S.center];
+  if (bw * k > W + 1) x = Math.min(-bx * k, Math.max(W - (bx + bw) * k, W / 2 - (c.x + c.w / 2) * k));
+  if (bh * k > H + 1) y = -by * k;
+  place();
+}
+function zoom(f, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
+  const n = Math.min(3, Math.max(.2, k * f));
+  x = cx - (cx - x) * n / k; y = cy - (cy - y) * n / k; k = n; place();
+}
+let glide = 0, goal = null;
+const hold = () => { cancelAnimationFrame(glide); goal = null; };
+function ride(change) {                                           // от кнопок граф едет плавно: видно, куда делся выбранный счёт
+  const from = [k, x, y], t0 = performance.now();
+  cancelAnimationFrame(glide);
+  if (goal) [k, x, y] = goal;
+  change();
+  if (calm) return;
+  goal = [k, x, y];
+  const step = t => {
+    const p = 1 - (1 - Math.min(1, Math.max(0, t - t0) / 260)) ** 4;
+    [k, x, y] = from.map((v, i) => v + (goal[i] - v) * p); place();
+    if (p < 1) glide = requestAnimationFrame(step); else goal = null;
+  };
+  step(t0);
+}
+$("in").onclick = () => ride(() => zoom(1.25)); $("out").onclick = () => ride(() => zoom(.8)); $("all").onclick = () => ride(whole);
+stage.addEventListener("wheel", e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); hold(); zoom(Math.exp(-e.deltaY / 300), e.offsetX, e.offsetY); } }, {passive: false});
+stage.addEventListener("pointerdown", e => { if (e.button === 0) { hold(); drag = [e.clientX - x, e.clientY - y]; stage.setPointerCapture(e.pointerId); stage.classList.add("drag"); tip.classList.remove("on"); } });
+stage.addEventListener("pointermove", e => { if (drag) { x = e.clientX - drag[0]; y = e.clientY - drag[1]; place(); } });
+for (const n of ["pointerup", "pointercancel"]) stage.addEventListener(n, () => { drag = null; stage.classList.remove("drag"); });
+new ResizeObserver(() => { hold(); whole(.66); }).observe(stage);
+
+// ---------- шкала времени: расстояния на ней настоящие, поэтому паузы между переводами видно сразу ----------
+const N = flows.length, first = S.flows[0].t, long = S.flows[N - 1].t - first, clock = $("clock"), two = n => String(n).padStart(2, "0");
+flows.forEach((f, i) => { f.p = long ? (f.t - first) / long : N > 1 ? i / (N - 1) : 1; });
+let at = N, head = 1, held = false;                                  // at: сколько переводов показано, head: место метки от 0 до 1
+const PAD = 34, LINE = 44, X = p => PAD + p * (clock.clientWidth - 2 * PAD);
+const face = N > 1 && el("svg", {"aria-hidden": "true"}, clock);
+const rail = face && el("line", {class: "rail", y1: LINE, y2: LINE}, face), gone = face && el("line", {class: "gone", y1: LINE, y2: LINE}, face);
+const edge = face && write(face, 0, 20, S.flows[0].time, 12, {style: "fill:var(--mute)"});
+const mark = face && el("g", {class: "mark"}, face);
+if (face) { el("path", {class: "stem", d: `M0 26V${LINE}`}, mark); el("rect", {x: -44, y: 3, width: 88, height: 24, rx: 8}, mark); }
+const hour = face && write(mark, 0, 19, "", 13, {"text-anchor": "middle", "font-weight": 500});
+for (const f of face ? flows : []) {                                 // деления поверх метки, чтобы она не закрывала номер
+  f.tick = el("g", {class: "tick"}, face);
+  el("rect", {x: -11, y: -14, width: 22, height: 28, fill: "transparent"}, f.tick);
+  el("circle", {}, f.tick);
+  write(f.tick, 0, 4, f.k, 12, {"text-anchor": "middle", "font-weight": 500});
+  f.pause = write(face, 0, LINE + 26, f.gap, 12, {"text-anchor": "middle", style: "fill:var(--soft)"});
+}
+
+function ruler() {                                                   // деления: с номером, если всем хватает места, иначе точками
+  if (!face || !clock.clientWidth) return;
+  const tight = flows.some((f, i) => i && X(f.p) - X(flows[i - 1].p) < 26);
+  for (const [i, f] of flows.entries()) {
+    const x = X(f.p), room = i ? x - X(flows[i - 1].p) : 0;
+    f.tick.setAttribute("transform", `translate(${x} ${LINE})`);
+    f.tick.querySelector("circle").setAttribute("r", tight ? 5 : 11);
+    f.tick.querySelector("text").style.display = tight ? "none" : "";
+    f.pause.setAttribute("x", x - room / 2);
+    f.pause.style.display = room > f.pause.getComputedTextLength() + 14 ? "" : "none";
+  }
+  rail.setAttribute("x1", X(0)); rail.setAttribute("x2", X(1)); edge.setAttribute("x", 24);
+  aim();
+}
+function label() { const text = playing ? "Остановить" : at < N ? "Продолжить" : "Показать по порядку"; if ($("play").textContent !== text) $("play").textContent = text; }
+function aim() {                                                     // метка встаёт на своё место и показывает время
+  label();
+  if (!face) return;
+  const x = X(head), d = new Date((first + long * head) * 1000);
+  gone.setAttribute("x1", X(0)); gone.setAttribute("x2", x);
+  mark.setAttribute("transform", `translate(${x} 0)`);
+  mark.querySelector("rect").setAttribute("x", Math.max(24 - x, Math.min(-44, clock.clientWidth - 108 - x)));
+  hour.setAttribute("x", Math.max(68 - x, Math.min(0, clock.clientWidth - 64 - x)));
+  hour.textContent = `${two(d.getUTCDate())}.${two(d.getUTCMonth() + 1)} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
+  edge.style.display = x - 48 < 24 + edge.getComputedTextLength() + 8 ? "none" : "";
+  clock.setAttribute("aria-valuenow", at);
+  clock.setAttribute("aria-valuetext", `${at} из ${N}. ${flows[at - 1].time}, ${flows[at - 1].a} перевёл ${flows[at - 1].b} ${flows[at - 1].sum}`);
+}
+function pour(f, time) {                                             // деньги дошли: лента наливается слева направо
+  dry(f);
+  if (!time || calm) return;
+  f.head.style.opacity = 0; f.band.setAttribute("stroke-dasharray", "1 1");
+  f.band.animate([{strokeDashoffset: 1}, {strokeDashoffset: 0}], {duration: time, easing: "cubic-bezier(.4,0,.3,1)"}).onfinish = () => dry(f);
+}
+function dry(f) { f.band.getAnimations().forEach(a => a.cancel()); f.band.removeAttribute("stroke-dasharray"); f.head.style.opacity = ""; }
+function show(n, time = 240, rest = n === N) {                       // первые n переводов на виду, остальные ждут. rest: показать и соседей
+  const was = at, seen = new Set();
+  at = n;
+  flows.forEach((f, i) => {
+    const on = i < n;
+    if (on) { seen.add(f.a); seen.add(f.b); }
+    for (const g of [f.g, f.label]) { g.classList.toggle("wait", !on); g.classList.toggle("now", !rest && i === n - 1); }
+    f.tick?.classList.toggle("on", on);
+    if (!on) dry(f); else if (i >= was) pour(f, time);
+  });
+  for (const id in nodes) nodes[id].g.classList.toggle("wait", !rest && !seen.has(id));
+  links.forEach(l => l.g.classList.toggle("wait", !rest));
+  const f = flows[n - 1], next = flows[n];
+  $("note").textContent = rest ? S.note : `${n} из ${N}. ${f.time}: ${f.a} → ${f.b}, ${f.sum}.${next ? ` Следующий перевод через ${next.gap}.` : ""}`;
+}
+function seek(p) {
+  head = Math.max(0, Math.min(1, p));
+  const n = Math.max(1, flows.filter(f => f.p <= head + 1e-9).length);
+  if (n !== at) show(n);
+  aim();
+}
+function go(n) { stop(); n = Math.max(1, Math.min(N, n)); head = flows[n - 1].p; if (n !== at) show(n); aim(); }
+if (face) {
+  clock.hidden = false;
+  clock.setAttribute("aria-valuemax", N);
+  const spot = e => (e.clientX - clock.getBoundingClientRect().left - PAD) / (clock.clientWidth - 2 * PAD);
+  clock.addEventListener("pointerdown", e => { if (e.button) return; stop(); held = true; clock.setPointerCapture(e.pointerId); focusOn(null); tip.classList.remove("on"); clock.classList.add("held"); seek(spot(e)); });
+  clock.addEventListener("pointermove", e => held && seek(spot(e)));
+  for (const n of ["pointerup", "pointercancel"]) clock.addEventListener(n, () => { held = false; clock.classList.remove("held"); });
+  clock.addEventListener("keydown", e => {
+    const n = {ArrowRight: at + 1, ArrowUp: at + 1, ArrowLeft: at - 1, ArrowDown: at - 1, Home: 1, End: N}[e.key];
+    if (n !== undefined) { e.preventDefault(); go(n); }
+  });
+  for (const f of flows) bind(f.tick, f.hint, f.focus);
+  flows.forEach(f => f.tick.classList.add("on"));
+  new ResizeObserver(ruler).observe(clock);
+}
+
+// ---------- переводы по порядку времени: метка идёт по шкале, ленты наливаются по очереди ----------
+function stop() {                                                    // остановка: граф остаётся на том переводе, где стоит метка
+  if (!playing) return;
+  clearTimeout(playing.timer); cancelAnimationFrame(playing.raf);
+  playing = null; head = flows[at - 1].p; show(at); aim();
+}
+addEventListener("keydown", e => { if (e.key === "Escape") { stop(); if (at < N) go(N); } });
+$("play").onclick = () => {
+  if (playing) return stop();
+  focusOn(null); tip.classList.remove("on");
+  const time = calm ? 0 : Math.max(260, Math.min(700, 6000 / N));
+  playing = {timer: 0, raf: 0}; label();
+  const next = i => {
+    if (!playing) return;
+    if (i === N) { playing.timer = setTimeout(stop, 1200); return; }
+    const f = flows[i], from = i ? head : f.p, to = nodes[f.b].g, fresh = !i || to.classList.contains("wait"), t0 = performance.now();
+    if (!i) at = 0;
+    show(i + 1, time, false);
+    if (fresh && time) to.classList.add("wait");                     // получатель появляется, когда деньги дошли
+    const move = t => {
+      const p = time ? Math.min(1, Math.max(0, t - t0) / time) : 1;
+      head = from + (f.p - from) * p * (2 - p); aim();
+      if (p < 1) playing.raf = requestAnimationFrame(move);
+    };
+    move(t0);
+    playing.timer = setTimeout(() => { to.classList.remove("wait"); playing.timer = setTimeout(next, time ? 120 : 500, i + 1); }, time);
+  };
+  next(at < N ? at : 0);
+};
+</script>
+</body>
+</html>

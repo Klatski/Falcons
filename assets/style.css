@@ -1,0 +1,133 @@
+/* Оформление TRACE Lite. Цвета и шрифт виджетов заданы в .streamlit/config.toml, здесь только то, чего нет в теме.
+   Привязка к ключам виджетов (.st-key-…) и к ролям, поэтому обновление Streamlit меняет вид, но не ломает работу. */
+:root {--bg: #141619; --card: #1c1f23; --raised: #262a2f; --line: rgba(238,239,241,.1); --ink: #eeeff1; --soft: #b4b9c1; --mute: #a0a5ae;
+  --flow: #7fb6e6; --high: #ff7d6b; --mid: #f0b850; --low: #a0a5ae; --ease: cubic-bezier(.22,1,.36,1)}
+.stApp {font-variant-numeric: tabular-nums}
+[data-testid="stHeader"] {background: transparent; pointer-events: none}
+[data-testid="stHeader"] button, [data-testid="stToolbarActions"] {pointer-events: auto}
+[data-testid="stMainBlockContainer"] {max-width: 1536px; margin-inline: auto; padding: 12px clamp(16px, 3.4vw, 56px) 64px; position: relative}
+[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] {gap: 0}
+
+/* ---------- шапка: знак и вкладки в одной строке, при прокрутке остаются наверху. Знак: Falcon moon, автор Delapouite, game-icons.net, CC BY 3.0, перекрашен ---------- */
+[data-testid="stMain"] {scroll-padding-top: 72px}
+[data-testid="stLayoutWrapper"]:has(> .st-key-brand) {position: sticky; top: 0; z-index: 31; height: 0}
+.st-key-brand {position: absolute; top: 0; width: auto; height: 56px; justify-content: center; pointer-events: none}
+.brand {display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; line-height: 24px; color: var(--ink); margin: 0; white-space: nowrap}
+.brand::before {content: ""; width: 28px; height: 28px; flex: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='16 24 480 480'%3E%3Cpath fill='%23ff7d6b' d='M245.26 35.38a240 240 0 0 0-105.744 24.713A320 320 0 0 1 445.26 379.38a320 320 0 0 1-1.547 30.906A240 240 0 0 0 485.26 275.38a240 240 0 0 0-240-240'/%3E%3Cpath fill='%23eeeff1' d='M129.277 140.017c-14.264-.07-34.752 4.185-54.246 11.367c-18.38 6.772-36.08 15.964-48.29 24.045a456 456 0 0 1 30.795 12.674c12.88-4.53 26.8-7.557 41.256-9.81c-8.62 5.73-17.867 10.836-25.874 17.182a421 421 0 0 1 21.53 11.658c11.68-6.89 24.65-12.53 38.284-17.526c-8.468 8.432-17.93 16.2-24.976 25.58c23.664 14.888 47.283 32.917 71.924 55.196c-19.853 24.114-34.97 49.79-62.63 83.342c-12.216 14.818-35.192 22.92-56.864 31.802c-10.836 4.442-21.304 8.76-29.418 12.965c-.422.218-.75.44-1.157.658c2.923.585 5.162.886 8.376 1.654c15.46 3.69 33.263 8.75 44.54 20.03c11.28 11.278 16.338 29.08 20.03 44.538c.764 3.205 1.065 5.437 1.647 8.354c.214-.397.428-.716.64-1.125c4.21-8.12 8.54-18.597 12.99-29.44c8.904-21.69 17.01-44.663 31.804-56.85c33.62-27.697 59.25-42.79 83.34-62.627c22.277 24.64 40.306 48.258 55.193 71.92c9.38-7.043 17.15-16.507 25.58-24.975c-4.997 13.635-10.636 26.606-17.525 38.283a421 421 0 0 1 11.658 21.534c6.346-8.006 11.452-17.252 17.18-25.875c-2.25 14.454-5.277 28.374-9.807 41.25a456 456 0 0 1 12.676 30.8c8.08-12.21 17.27-29.91 24.043-48.293c9.575-25.99 13.945-53.75 9.806-66.168c-4.327-12.987-22.966-32.91-46.425-50.85c-13.265-10.145-27.97-19.92-42.24-28.497c22.97-27.682 47.46-61.673 47.46-61.673l.15-.21l.162-.202a55 55 0 0 0 2.974-4.06c11.392-3.6 15.795 2.058 26.286 13.382c-.222-24.04-10.287-37.62-23.93-45.166a26.2 26.2 0 0 0-3.462-4.278c-4.285-4.285-10.097-7.222-16.945-7.386c-6.85-.164-14.738 2.444-23.18 9.252l-.2.162l-.21.15s-33.993 24.492-61.675 47.46c-8.577-14.268-18.35-28.973-28.494-42.24c-17.938-23.458-37.865-42.098-50.85-46.427c-3.105-1.035-7.168-1.538-11.923-1.56z'/%3E%3C/svg%3E") center / contain no-repeat}
+.st-key-from_top {display: none}
+.glyphs {position: absolute; opacity: 0; pointer-events: none}
+.st-key-tab > div > [role="tablist"] {position: sticky; top: 0; z-index: 30; height: 56px; align-items: center; gap: 4px; padding-left: 168px; border: 0; margin-bottom: 8px;
+  border-image: linear-gradient(var(--bar) calc(100% - 1px), var(--edge) 0) fill 0 // 0 100vmax; animation: bar linear both; animation-timeline: scroll(); animation-range: 0 28px}
+/* фон во всю ширину окна проявляется, когда под шапку заезжает страница: на первом экране сцена видна до самого верха.
+   \3c это знак «меньше»: сам знак здесь писать нельзя, Streamlit выбросит из-за него весь файл стилей */
+@property --bar {syntax: "\3c color>"; inherits: false; initial-value: transparent}
+@property --edge {syntax: "\3c color>"; inherits: false; initial-value: transparent}
+@keyframes bar {from {--bar: rgba(20,22,25,0); --edge: rgba(238,239,241,0)} to {--bar: rgb(20,22,25); --edge: rgba(238,239,241,.12)}}
+.st-key-tab > div > [role="tablist"]::before, .st-key-tab > div > [role="tablist"]::after {display: none}
+.st-key-tab > div > [role="tablist"] > [role="tab"] {height: 36px; padding: 0 14px; border-radius: 9px; color: var(--soft); border: 0; margin: 0;
+  transition: background-color .15s var(--ease), color .15s var(--ease)}
+.st-key-tab > div > [role="tablist"] > [role="tab"]:hover {background: rgba(238,239,241,.06); color: var(--ink)}
+.st-key-tab > div > [role="tablist"] > [role="tab"][aria-selected="true"] {background: rgba(238,239,241,.12); color: var(--ink)}
+/* светлая плашка переезжает от вкладки к вкладке. Приём Tabs sliding из Transitions.dev, а двигает её сам Streamlit; где он этого не умеет, остаётся фон выше */
+.st-key-tab > div > [role="tablist"] > [role="tab"] {position: relative; isolation: isolate}
+.st-key-tab > div > [role="tablist"] > [role="tab"] > .react-aria-SelectionIndicator {inset: 0; z-index: -1; height: 100%; border-radius: 9px; background: rgba(238,239,241,.12); transition: translate .22s var(--ease), width .22s var(--ease)}
+.st-key-tab > div > [role="tablist"] > [role="tab"][aria-selected="true"]:has(> .react-aria-SelectionIndicator) {background: transparent}
+[role="tab"]:focus-visible {outline: 2px solid var(--flow); outline-offset: 2px}
+
+/* ---------- кнопки ---------- */
+[data-testid="stBaseButton-primary"]:not(:disabled) {background: var(--ink); border-color: var(--ink); color: #141619}
+[data-testid="stBaseButton-primary"]:not(:disabled):hover {background: #fff; border-color: #fff; color: #141619}
+[data-testid^="stBaseButton"] {touch-action: manipulation; transition: background-color .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease), transform .12s var(--ease)}
+[data-testid^="stBaseButton"]:active:not(:disabled) {transform: scale(.97)}
+[data-testid^="stBaseButton"]:focus-visible {outline: 2px solid var(--flow); outline-offset: 2px; box-shadow: none}
+
+/* ---------- первый экран: сцена лежит под текстом на всё окно, а мышь проходит к ней сквозь пустое место рядом с текстом ---------- */
+.st-key-city {position: fixed; inset: 0; z-index: 0; width: auto !important}
+.st-key-hero {position: relative; z-index: 1}
+.st-key-hero {pointer-events: none; padding-top: clamp(16px, 6dvh, 72px)}
+.st-key-hero > * {max-width: 540px; pointer-events: auto}
+.st-key-hero > :first-child {max-width: 640px}
+.hero h1 {font-size: clamp(30px, 3.3vw, 52px); line-height: 1.1; letter-spacing: -.02em; font-weight: 500; margin: 0; padding: 0; color: var(--ink); text-wrap: balance}
+.hero p {font-size: 16px; line-height: 25px; color: var(--soft); margin: 16px 0 4px; max-width: 460px; text-wrap: pretty}
+
+/* ---------- загрузка файла: у Streamlit эти надписи только на английском ---------- */
+.st-key-file [data-testid="stFileUploaderDropzone"] {background: rgba(28,31,35,.9); border: 1px dashed rgba(238,239,241,.26); border-radius: 14px; padding: 16px; transition: border-color .15s var(--ease)}
+.st-key-file [data-testid="stFileUploaderDropzone"]:hover {border-color: rgba(238,239,241,.5)}
+.st-key-hero .st-key-file [data-testid="stFileUploaderDropzone"] [data-testid="stBaseButton-secondary"] {background: var(--ink); border-color: var(--ink); color: #141619; min-height: 44px; padding: 0 18px}
+.st-key-hero .st-key-file [data-testid="stFileUploaderDropzone"] [data-testid="stBaseButton-secondary"]:hover {background: #fff}
+.st-key-file [data-testid="stFileUploaderDropzone"] button p {font-size: 0}
+.st-key-file [data-testid="stFileUploaderDropzone"] button p::after {content: "Выбрать файл"; font-size: 15px; font-weight: 500}
+.st-key-file [data-testid="stFileUploaderDropzoneInstructions"] span {font-size: 0}
+.st-key-file [data-testid="stFileUploaderDropzoneInstructions"] span::after {content: "или перетащите сюда CSV до 200 МБ"; font-size: 14px; line-height: 20px; color: var(--soft)}
+.st-key-sample {gap: 6px 10px}
+.st-key-sample [data-testid="stPopover"] {margin-left: 12px}
+.st-key-sample p {color: var(--soft); font-size: 14px}
+.st-key-demo button {min-height: 28px; padding: 0; border: 0}
+.st-key-demo button p {color: var(--ink); text-decoration: underline; text-decoration-color: rgba(238,239,241,.36); text-underline-offset: 5px; text-decoration-thickness: 1px}
+.st-key-demo button:hover p {text-decoration-color: var(--ink)}
+
+/* ---------- движение: новый заголовок или карточка появляются мягко, чтобы замена была заметна ---------- */
+@keyframes show {from {opacity: 0; transform: translateY(6px)}}
+@keyframes fill {from {transform: scaleX(0)}}
+.top, .person, .empty {animation: show .24s var(--ease)}
+.person .meter i {transform-origin: left; animation: fill .5s var(--ease)}
+.st-key-hero > * {animation: show .5s var(--ease) backwards}
+.st-key-hero > :nth-child(2) {animation-delay: .06s}
+.st-key-hero > :nth-child(n+3) {animation-delay: .12s}
+
+/* ---------- выбранное дело под списком: пока его нет, на этом месте видно, что откроется ---------- */
+/* в таблицах, где выбирают строку, курсор показывает, что на неё можно нажать */
+[class*="st-key-pick_"] canvas[style*="default"] {cursor: pointer !important}
+.st-key-chosen {scroll-margin: 24px; padding-top: 12px}
+.st-key-reveal, .in-cases #portal {display: none}
+.empty {padding: 20px 24px; border: 1px dashed rgba(238,239,241,.2); border-radius: 14px}
+.empty h2 {font-size: 18px; line-height: 26px; font-weight: 500; margin: 0; padding: 0; color: var(--ink)}
+.empty p {margin: 4px 0 0; color: var(--soft); font-size: 15px; line-height: 22px; text-wrap: pretty}
+
+/* ---------- заголовки и карточки ---------- */
+.top h1, .top h2 {font-size: clamp(26px, 2.6vw, 36px); line-height: 1.16; font-weight: 500; letter-spacing: -.015em; margin: 0; padding: 0; color: var(--ink); text-wrap: balance}
+.top p {margin: 8px 0 0; color: var(--soft); font-size: 15px; line-height: 22px; max-width: 760px; text-wrap: pretty; overflow-wrap: anywhere}
+.with-sign {display: flex; align-items: center; gap: 12px 20px}
+.with-sign img {box-sizing: content-box; flex: none; padding: 9px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card)}
+.share {display: grid; gap: 16px}
+.share .bar {display: flex; gap: 3px; height: 12px}
+.share .bar i {border-radius: 3px; min-width: 4px}
+.share dl {display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 0; padding: 0 !important}
+.share dt {display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: 14px; line-height: 20px}
+.share dt i {width: 9px; height: 9px; border-radius: 3px}
+.share dd {margin: 2px 0 0; font-size: 26px; line-height: 32px; font-weight: 500}
+.person {display: grid; grid-template-columns: minmax(230px, 1fr) minmax(300px, 1.1fr) minmax(320px, 2fr); gap: 24px 40px; padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--card)}
+.person h2 {font-size: 26px; line-height: 32px; font-weight: 500; margin: 0; padding: 0; overflow-wrap: anywhere}
+.person p {margin: 4px 0 0; color: var(--soft); font-size: 15px; line-height: 22px}
+.person .score {display: flex; align-items: baseline; gap: 10px; margin-top: 16px; font-size: 15px}
+.person .score b {font-size: 32px; line-height: 36px; font-weight: 500}
+.person .meter {height: 4px; border-radius: 2px; background: rgba(238,239,241,.12); margin-top: 10px; max-width: 240px}
+.person .meter i {display: block; height: 4px; border-radius: 2px}
+.person dl {display: grid; grid-template-columns: 1fr 1fr; gap: 16px 24px; margin: 0; padding: 0 !important; align-content: start}
+.person dt {color: var(--mute); font-size: 14px; line-height: 20px}
+.person dd.small {font-size: 14px; line-height: 20px; font-weight: 400; color: var(--soft); margin: 0}
+.person dd {margin: 2px 0 0; font-size: 18px; line-height: 26px; font-weight: 500}
+.person h3 {font-size: 14px; line-height: 20px; font-weight: 400; color: var(--mute); margin: 0; padding: 0}
+.person ul {margin: 6px 0 0; padding: 0 0 0 18px; font-size: 15px; line-height: 23px}
+.person li {margin: 0 0 4px; overflow-wrap: anywhere}
+.person .note {margin-top: 10px; color: var(--mute); font-size: 14px; line-height: 20px; text-wrap: pretty}
+.st-key-actions [data-testid="stElementContainer"]:has([data-testid="stMarkdown"]) {flex: 1 1 240px; width: auto; min-width: 240px}
+[data-testid="stMetricLabel"] p {color: var(--mute); font-size: 14px}
+[data-testid="stIFrame"] {border-radius: 14px; display: block}
+
+@media (max-height: 760px) {.st-key-hero {padding-top: 8px} .hero h1 {font-size: clamp(30px, 3vw, 44px)}}
+@media (max-width: 1000px) {.person {grid-template-columns: 1fr 1fr} .person section:last-child {grid-column: 1 / -1}}
+@media (max-width: 640px) {
+  .brand {font-size: 15px; gap: 7px}
+  .brand::before {width: 24px; height: 24px}
+  .st-key-tab > div > [role="tablist"] {padding-left: 124px; gap: 0}
+  .st-key-tab > div > [role="tablist"] > [role="tab"] {padding: 0 10px}
+  .st-key-hero {padding-top: 12px}
+  .st-key-sample [data-testid="stPopover"] {margin-left: 0}
+  .st-key-file [data-testid="stFileUploaderDropzoneInstructions"] span::after {content: "CSV до 200 МБ"}
+  .hero p {margin-top: 12px}
+  .person {grid-template-columns: 1fr; padding: 18px}
+  .with-sign {flex-direction: column; align-items: flex-start}
+}
+@media (max-width: 350px) {.brand {font-size: 0} .st-key-tab > div > [role="tablist"] {padding-left: 36px}}
+@media (prefers-reduced-motion: reduce) {.stApp * {transition: none !important} .top, .person, .empty, .person .meter i, .st-key-hero > * {animation: none} [data-testid^="stBaseButton"]:active {transform: none !important}}
