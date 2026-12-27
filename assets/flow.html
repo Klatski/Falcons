@@ -27,6 +27,14 @@ button:active {transform: scale(.97)}
 .node:focus-visible .face, .lit .pill {stroke: var(--ink); stroke-width: 2}
 button:focus-visible {box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--flow)}
 .icon {padding: 0}
+#rescue {flex: none; display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: 12px 32px; margin: 16px 20px 0 24px; padding: 14px 0 0; min-height: 97px; border-top: 1px solid var(--line)}
+#rescue.four {grid-template-columns: repeat(4, 1fr); column-gap: 24px}
+#rescue[hidden] {display: none}
+#rescue div {min-width: 0}
+#rescue dt {color: var(--mute); font-size: 13px; line-height: 18px}
+#rescue dd {margin: 0; color: var(--soft); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; text-wrap: pretty}
+#rescue dd:not(.big) {display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden}
+#rescue dd.big {color: var(--ink); font-size: 20px; line-height: 28px; font-weight: 500}
 #stage {flex: 1; min-height: 0; width: 100%; display: block; cursor: grab; touch-action: pan-y; user-select: none}
 #stage.drag {cursor: grabbing}
 text {font-family: "Golos Text", "Segoe UI", sans-serif; fill: var(--ink)}
@@ -49,6 +57,9 @@ text {font-family: "Golos Text", "Segoe UI", sans-serif; fill: var(--ink)}
 #clock {flex: none; height: 82px; margin: 0 0 4px; cursor: ew-resize; touch-action: pan-y; user-select: none; -webkit-tap-highlight-color: transparent; border-radius: 10px; outline: none}
 #clock[hidden] {display: none}
 #clock svg {width: 100%; height: 100%; display: block}
+.open {fill: var(--flow); fill-opacity: .16}
+.shield {fill: var(--flow)}
+.tick.alarm circle {stroke: var(--high); stroke-width: 2.5}
 .rail, .gone {stroke-width: 2; stroke: #3a4048}
 .gone {stroke: var(--flow)}
 .tick circle {fill: #2b3037; stroke: var(--bg); stroke-width: 3; transition: fill .18s var(--ease)}
@@ -71,6 +82,9 @@ footer i {width: 9px; height: 9px; border-radius: 3px; flex: none}
 #tip b {display: block; font-weight: 500; font-size: 14px; color: var(--ink); margin-bottom: 4px}
 #tip ul {margin: 6px 0 0; padding: 0 0 0 16px}
 @media (max-width: 640px) {header {padding: 16px 16px 0} footer {padding: 0 16px 14px; gap: 4px 16px} .tools {gap: 4px} button {font-size: 13px} button:not(.icon) {padding: 0 8px} #play {min-width: 160px}
+  #rescue, #rescue.four {grid-template-columns: 1fr; margin: 12px 16px 0; gap: 2px; min-height: 90px}
+  #rescue div {display: grid; grid-template-columns: 112px 1fr; gap: 12px; align-items: baseline}
+  #rescue dd:not(.big) {display: none} #rescue dd.big {font-size: 15px; line-height: 22px}
   html {overflow-y: auto} body {height: auto; min-height: 100%} #stage {flex: 1 0 300px; min-height: 300px}}
 @media (prefers-reduced-motion: reduce) {* {transition: none !important}}
 </style>
@@ -85,6 +99,7 @@ footer i {width: 9px; height: 9px; border-radius: 3px; flex: none}
     <button id="all" type="button">Весь граф</button>
   </div>
 </header>
+<dl id="rescue" hidden></dl>
 <svg id="stage" role="group" aria-label="Граф: карточки это счета, ленты это переводы слева направо"></svg>
 <div id="clock" role="slider" tabindex="0" aria-label="Шкала времени: сколько переводов показано" aria-valuemin="1" hidden></div>
 <footer id="legend"></footer>
@@ -114,7 +129,8 @@ $("title").textContent = S.title;
 $("note").textContent = S.note;
 for (const [mark, text] of S.legend) {
   const row = document.createElement("span");
-  if (mark) { const dot = document.createElement("i"); dot.style.background = COLOR[mark]; row.append(dot); }
+  if (mark === "щит") el("path", {class: "shield", d: S.shield[1]}, el("svg", {width: 12, height: 14, viewBox: "0 0 12 14", "aria-hidden": "true"}, row));
+  else if (mark) { const dot = document.createElement("i"); dot.style.background = COLOR[mark]; row.append(dot); }
   row.append(text);
   $("legend").append(row);
 }
@@ -162,16 +178,24 @@ function card(n, main) {
   const a = S.accounts[n.id], g = el("g", {class: `node ${main ? "main" : "chip"}${n.id === S.chosen ? " chosen" : ""}`, tabindex: 0, role: "img",
     "aria-label": `${n.id}, риск ${a.risk}, ${a.level}, ${a.role}`, transform: `translate(${n.x} ${n.y})`}, nodeLayer);
   el("rect", {class: "face", width: n.w, height: n.h, rx: main ? 12 : 9}, g);
-  const pad = main ? 14 : 11, size = main ? 16 : 13;
-  let y = (n.h - n.text) / 2 + size - 2;
-  const score = write(g, n.w - pad, y, a.risk, size, {"text-anchor": "end", "font-weight": 600, style: `fill:${COLOR[a.level]}`});
-  fit(write(g, pad, y, n.id, size, {"font-weight": 500}), n.w - pad * 2 - 12 - score.getComputedTextLength());
-  for (const s of n.lines) fit(write(g, pad, y += main ? 18 : 16, s, main ? 13 : 12, {style: "fill:var(--soft)"}), n.w - pad * 2);
-  if (main) {
-    el("rect", {x: pad, y: y + 10, width: n.w - pad * 2, height: 3, rx: 1.5, fill: "rgba(238,239,241,.12)"}, g);
-    el("rect", {x: pad, y: y + 10, width: (n.w - pad * 2) * a.risk / 100, height: 3, rx: 1.5, style: `fill:${COLOR[a.level]}`}, g);
-  }
-  nodes[n.id] = {...n, g};
+  const body = el("g", {}, g), pad = main ? 14 : 11, size = main ? 16 : 13;
+  const paint = (a, lines) => {                                      // a: что известно о счёте. null: к этой минуте о нём ещё ничего не известно
+    body.replaceChildren();
+    let y = (n.h - (main ? 29 + 18 * lines.length : n.text)) / 2 + size - 2;
+    const color = a ? COLOR[a.level] : "var(--mute)";
+    const score = write(body, n.w - pad, y, a ? a.risk : "–", size, {"text-anchor": "end", "font-weight": 600, style: `fill:${color}`});
+    const victim = a?.role === S.shield[0] ? size + 2 : 0;            // щит: этот человек, возможно, пострадал
+    if (victim) el("path", {class: "shield", d: S.shield[1], transform: `translate(${pad} ${y - size + 3}) scale(${size / 16})`}, body);
+    fit(write(body, pad + victim, y, n.id, size, {"font-weight": 500}), n.w - pad * 2 - 12 - victim - score.getComputedTextLength());
+    for (const s of lines) fit(write(body, pad, y += main ? 18 : 16, s, main ? 13 : 12, {style: "fill:var(--soft)"}), n.w - pad * 2);
+    if (main) {
+      el("rect", {x: pad, y: y + 10, width: n.w - pad * 2, height: 3, rx: 1.5, fill: "rgba(238,239,241,.12)"}, body);
+      if (a) el("rect", {x: pad, y: y + 10, width: (n.w - pad * 2) * a.risk / 100, height: 3, rx: 1.5, style: `fill:${color}`}, body);
+    }
+    g.setAttribute("aria-label", a ? `${n.id}, риск ${a.risk}, ${a.level}, ${a.role}` : `${n.id}, данных ещё нет`);
+  };
+  paint(a, n.lines);
+  nodes[n.id] = {...n, g, paint, main};
 }
 S.nodes.forEach(n => card(n, true));
 S.near.forEach(n => card(n, false));
@@ -188,8 +212,9 @@ for (const t of S.titles) write(labelLayer, t.x, t.y, t.text, 13, {style: "fill:
 
 // ---------- подсказка: мышь, клавиатура, касание ----------
 let pinned = null;
-function hint(owner, title, rows) {
+function hint(owner, words) {                                       // words(): [заголовок, текст, причины] на эту минуту
   const show = e => {
+    const [title, ...rows] = words();
     const list = document.createElement("ul"), name = document.createElement("b");
     name.textContent = title;
     tip.replaceChildren(name);
@@ -215,16 +240,23 @@ function bind(g, h, on) {
   g.addEventListener("pointerenter", enter); g.addEventListener("pointermove", e => !drag && !playing && !held && h.show(e)); g.addEventListener("pointerleave", leave);
   g.addEventListener("focus", () => g.matches(":focus-visible") && enter()); g.addEventListener("blur", leave);
 }
-let playing = null, drag = null;
+let playing = null, drag = null, then = null;                       // then: что было известно к минуте метки, null: весь файл
 for (const id in nodes) {
-  const a = S.accounts[id], ids = new Set([id]);
+  const ids = new Set([id]);
   for (const f of flows) if (f.a === id || f.b === id) { ids.add(f.a); ids.add(f.b); }
   for (const l of links) if (l.a === id || l.b === id) { ids.add(l.a); ids.add(l.b); }
   const extra = S.near.find(n => n.id === id);
-  bind(nodes[id].g, hint(nodes[id].g, `${id}: риск ${a.risk}, ${a.level}`, [extra ? extra.ways.join("\n") : a.role, a.reasons]), () => focusOn(ids, f => f.a === id || f.b === id));
+  const words = () => {
+    const a = then ? then.accounts[id] : S.accounts[id];
+    return a ? [`${id}: риск ${a.risk}, ${a.level}`, extra ? extra.ways.join("\n") : a.role, a.reasons] : [id, "К этой минуте о счёте ещё ничего не известно", []];
+  };
+  bind(nodes[id].g, hint(nodes[id].g, words), () => focusOn(ids, f => f.a === id || f.b === id));
 }
 for (const f of flows) {
-  const h = hint(f.g, `${f.id}: ${f.a} → ${f.b}`, [`${f.time}, ${f.sum}${f.of && " " + f.of}. Риск ${f.risk}`, f.reasons]);
+  const h = hint(f.g, () => {
+    const [score, reasons] = then?.ops[f.id] ?? [f.risk, f.reasons];
+    return [`${f.id}: ${f.a} → ${f.b}`, `${f.time}, ${f.sum}${f.of && " " + f.of}. Риск ${score}`, reasons];
+  });
   f.hint = h; f.focus = () => focusOn(Object.assign(new Set([f.a, f.b]), {flow: f}), x => x === f);
   for (const g of [f.g, f.label]) bind(g, h, f.focus);
 }
@@ -277,13 +309,14 @@ flows.forEach((f, i) => { f.p = long ? (f.t - first) / long : N > 1 ? i / (N - 1
 let at = N, head = 1, held = false;                                  // at: сколько переводов показано, head: место метки от 0 до 1
 const PAD = 34, LINE = 44, X = p => PAD + p * (clock.clientWidth - 2 * PAD);
 const face = N > 1 && el("svg", {"aria-hidden": "true"}, clock);
+const open = face && S.rescue && S.rescue.start !== null && el("rect", {class: "open", y: LINE - 17, height: 34, rx: 9}, face);     // окно спасения на шкале
 const rail = face && el("line", {class: "rail", y1: LINE, y2: LINE}, face), gone = face && el("line", {class: "gone", y1: LINE, y2: LINE}, face);
 const edge = face && write(face, 0, 20, S.flows[0].time, 12, {style: "fill:var(--mute)"});
 const mark = face && el("g", {class: "mark"}, face);
 if (face) { el("path", {class: "stem", d: `M0 26V${LINE}`}, mark); el("rect", {x: -44, y: 3, width: 88, height: 24, rx: 8}, mark); }
 const hour = face && write(mark, 0, 19, "", 13, {"text-anchor": "middle", "font-weight": 500});
 for (const f of face ? flows : []) {                                 // деления поверх метки, чтобы она не закрывала номер
-  f.tick = el("g", {class: "tick"}, face);
+  f.tick = el("g", {class: "tick" + (open && f === flows[S.rescue.start] ? " alarm" : "")}, face);
   el("rect", {x: -11, y: -14, width: 22, height: 28, fill: "transparent"}, f.tick);
   el("circle", {}, f.tick);
   write(f.tick, 0, 4, f.k, 12, {"text-anchor": "middle", "font-weight": 500});
@@ -301,6 +334,7 @@ function ruler() {                                                   // деле
     f.pause.setAttribute("x", x - room / 2);
     f.pause.style.display = room > f.pause.getComputedTextLength() + 14 ? "" : "none";
   }
+  if (open) { const a = X(flows[S.rescue.start].p) - 17; open.setAttribute("x", a); open.setAttribute("width", X(flows[S.rescue.closed].p) + 17 - a); }
   rail.setAttribute("x1", X(0)); rail.setAttribute("x2", X(1)); edge.setAttribute("x", 24);
   aim();
 }
@@ -314,9 +348,43 @@ function aim() {                                                     // метк
   mark.querySelector("rect").setAttribute("x", Math.max(24 - x, Math.min(-44, clock.clientWidth - 108 - x)));
   hour.setAttribute("x", Math.max(68 - x, Math.min(0, clock.clientWidth - 64 - x)));
   hour.textContent = `${two(d.getUTCDate())}.${two(d.getUTCMonth() + 1)} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
+  count();
   edge.style.display = x - 48 < 24 + edge.getComputedTextLength() + 8 ? "none" : "";
   clock.setAttribute("aria-valuenow", at);
   clock.setAttribute("aria-valuetext", `${at} из ${N}. ${flows[at - 1].time}, ${flows[at - 1].a} перевёл ${flows[at - 1].b} ${flows[at - 1].sum}`);
+}
+const cells = {};
+function board(rows) {                                               // окно спасения: надпись, крупное значение, пояснение
+  $("rescue").classList.toggle("four", rows.length > 3);
+  $("rescue").replaceChildren(...rows.map(([name, value, more]) => {
+    const box = document.createElement("div");
+    for (const [tag, kind, text] of [["dt", "", name], ["dd", "big", value], ["dd", "", more]]) {
+      const x = document.createElement(tag);
+      x.className = kind; x.textContent = text.replace(/(\d) (?=[\d₸])/g, "$1\u00a0"); box.append(x);          // сумма не рвётся между строчками
+      if (kind) cells[name] = x;
+    }
+    return box;
+  }));
+}
+const LEFT = "До следующего перевода";
+function count() {                                                   // минуты до следующего перевода убывают, пока метку ведут
+  if (!S.rescue || !cells[LEFT]?.isConnected) return;
+  const next = flows[at];
+  const m = next ? Math.max(0, Math.round((next.t - first - long * head) / 60)) : 0;
+  cells[LEFT].textContent = !next ? "Его не было" : m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`;
+}
+function know(n, rest) {                                             // карточки и окно спасения: весь файл или только то, что прошло к этой минуте
+  then = rest || !S.past ? null : S.past[n - 1];
+  if (S.past) for (const id in nodes) if (nodes[id].main) {
+    const a = then && then.accounts[id];
+    then ? nodes[id].paint(a, a ? a.lines : []) : nodes[id].paint(S.accounts[id], nodes[id].lines);
+  }
+  if (!S.rescue) return;
+  $("rescue").hidden = false;
+  if (rest) return board(S.rescue.whole);
+  const [place, known] = S.rescue.steps[n - 1];
+  board([place, [LEFT, "", n > S.rescue.closed ? "Деньги уже на последнем счёте" : "Когда он будет, в ту минуту никто не знал"], known]);
+  count();
 }
 function pour(f, time) {                                             // деньги дошли: лента наливается слева направо
   dry(f);
@@ -337,8 +405,9 @@ function show(n, time = 240, rest = n === N) {                       // перв
   });
   for (const id in nodes) nodes[id].g.classList.toggle("wait", !rest && !seen.has(id));
   links.forEach(l => l.g.classList.toggle("wait", !rest));
+  know(n, rest);
   const f = flows[n - 1], next = flows[n];
-  $("note").textContent = rest ? S.note : `${n} из ${N}. ${f.time}: ${f.a} → ${f.b}, ${f.sum}.${next ? ` Следующий перевод через ${next.gap}.` : ""}`;
+  $("note").textContent = rest ? S.note : `${n} из ${N}. ${f.time}: ${f.a} → ${f.b}, ${f.sum}.${next && !S.rescue ? ` Следующий перевод через ${next.gap}.` : ""}${S.past ? " Риск и роли на эту минуту." : ""}`;
 }
 function seek(p) {
   head = Math.max(0, Math.min(1, p));
@@ -362,6 +431,8 @@ if (face) {
   flows.forEach(f => f.tick.classList.add("on"));
   new ResizeObserver(ruler).observe(clock);
 }
+
+know(N, true);
 
 // ---------- переводы по порядку времени: метка идёт по шкале, ленты наливаются по очереди ----------
 function stop() {                                                    // остановка: граф остаётся на том переводе, где стоит метка

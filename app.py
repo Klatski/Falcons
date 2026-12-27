@@ -11,10 +11,14 @@ from types import SimpleNamespace
 
 import streamlit as st
 
+import calm
+import dossier
 import look
 import report
+import rescue
 import risk
-from graph import COLORS, find, height, render, scene, sign
+import trick
+from graph import COLORS, find, height, render, rescue_words, scene, sign
 from report import ACCOUNTS_NOTE
 
 SAMPLE = Path(__file__).with_name("transactions.csv")             # демо-файл организаторов для ссылки «Посмотреть на примере»
@@ -53,14 +57,16 @@ ACCOUNTS = {"account": "Счёт"} | RISK | {
     "cases": st.column_config.TextColumn("Дела", width=70, help="Номера дел, где есть этот счёт. У магазинов не указываем: в них платят все подряд."),
     "reasons": st.column_config.TextColumn("Причины", width=560),
 }
+LEVELS = ["Все", "Высокий", "Средний", "Низкий"]
 STEPS = {0: "нет", 1: "1 шаг", 2: "2 шага"}
 MAX_LINKS = 8                                                   # больше кнопок с делами рядом не ставим
 
 
 @st.cache_data(show_spinner="Считаем риск…", max_entries=5)
 def analyze(df):
-    """Один расчёт на файл: щелчки по таблицам его не повторяют. К результату risk.analyze() добавлены только номера дел у счетов и рисунки схем у дел."""
+    """Один расчёт на файл: щелчки по таблицам его не повторяют. К результату risk.analyze() добавлены только номера дел у счетов, рисунки схем у дел и слова «почему не тревога» у низкого риска."""
     tx, accounts, cases = risk.analyze(df)
+    tx["reasons"], accounts["reasons"] = calm.explain(risk.Data(df), tx, accounts)
     links = report.account_cases(tx, accounts, cases)
     accounts["cases"] = [", ".join(f"№{n}" for n in links.get(a, [])) for a in accounts.account]
     money, row = SimpleNamespace(src=tx.sender_account.tolist(), dst=tx.receiver_account.tolist(), amt=tx.amount.tolist()), {x: i for i, x in enumerate(tx.transaction_id)}
@@ -76,10 +82,49 @@ def november():
     return look.city(tx, cases)
 
 
+@st.cache_data(show_spinner="Перематываем дело по минутам…", max_entries=60)
+def story(df, kind, ids):
+    """Перемотка дела и его окно спасения. df: операции по порядку времени, kind: схема, пустая строка для следа одной операции."""
+    D = risk.Data(df)
+    steps = rescue.replay(D, ids) if len(ids) > 1 else None         # у одного перевода перематывать нечего
+    return steps, rescue.window(D, kind, ids, steps)
+
+
+@st.cache_data(show_spinner="Считаем цену минуты…", max_entries=5)
+def price(df, cases):
+    return rescue.price(risk.Data(df), cases)
+
+
+@st.cache_data(show_spinner=False, max_entries=5)
+def live(df, _progress):
+    """Проверка «каждый перевод сразу». Долгая, поэтому только по кнопке."""
+    tx = risk.analyze(df)[0]
+    return rescue.live(risk.Data(df), tx, _progress)
+
+
+@st.cache_data(show_spinner=False)
+def trick_file():
+    """Копия демо-файла для игры «Обмани нас»."""
+    return trick.stage(risk.load(SAMPLE))
+
+
+@st.cache_data(show_spinner="Система проверяет ваши переводы…", max_entries=100)
+def trick_move(way, amount, pause, middles):
+    """Один ход игры: итог, переводы игрока с оценками и готовый граф. Загруженный файл и его оценки здесь не участвуют."""
+    x = trick.play(trick_file(), way, amount, pause, middles)
+    D, tx, accounts, ids = x["D"], x["tx"], x["accounts"], x["ids"]
+    tx["reasons"], accounts["reasons"] = calm.explain(D, tx, accounts)
+    mine = tx.set_index("transaction_id", drop=False).loc[ids].reset_index(drop=True)
+    picture = scene(D, tx, accounts, D.id.index(ids[0]), case=" ".join(ids), title="Ваши переводы")
+    changes, why = trick.lesson({"amount": amount, "pause": pause, "middles": middles}, x["helped"])
+    return {"verdict": x["verdict"], "scheme": x["scheme"], "top": x["top"], "mine": mine, "changes": changes, "why": why,
+            "night": mine.reasons.str.contains("ноч").any(), "html": render(picture), "height": height(picture), "note": picture["note"]}
+
+
 # ---------- что помнит страница: вкладка, выбранный счёт и дело, отметки ----------
 def new_file():
     """Другой файл: прежние отметки и выбранные строки к нему не относятся."""
-    st.session_state.update(marked=[], file_no=st.session_state.file_no + 1, account=None, scheme=None, operation=None, sample=False)
+    st.session_state.update(marked=[], decisions={}, file_no=st.session_state.file_no + 1, account=None, scheme=None, operation=None, sample=False)
 
 
 def open_sample(on):
@@ -129,6 +174,22 @@ def mark(account):
     st.session_state.marked = [a for a in marked if a != account] if account in marked else marked + [account]
 
 
+def decide(number, keys):
+    """Решение и комментарий аналитика по делу. Храним отдельно: поля закрытого дела Streamlit забывает."""
+    st.session_state.decisions[number] = tuple(st.session_state.get(k) for k in keys)
+
+
+TRICK = ("trick_way", "trick_amount", "trick_pause", "trick_middles")
+
+
+def trick_send(example=None):
+    """«Отправить» или готовый пример: запоминаем ход. Пример заодно ставит ползунки."""
+    state = st.session_state
+    if example:
+        state.update(zip(TRICK, trick.EXAMPLES[example]))
+    state.move = (state.trick_way or trick.CHAIN, *(state[k] for k in TRICK[1:]))      # способ можно снять щелчком, тогда берём цепочку
+
+
 # ---------- вкладки ----------
 
 def read_file():
@@ -175,6 +236,7 @@ def data_tab(df, name, tx, cases):
         upload("CSV-файл с операциями" if st.session_state.get("file") else "Открыт пример. Загрузите свой файл")
         if st.session_state.sample:
             st.button("Закрыть пример", key="demo", type="tertiary", on_click=open_sample, args=(False,))
+    no_time(df)
     line = f"timeline_{st.session_state.file_no}"
     look.timeline(tx, cases, line, partial(open_picture, line))
     left, middle, right = st.columns(3)
@@ -215,6 +277,28 @@ def whole_row(key):
     st.session_state[key] = {"selection": {"rows": rows}}
 
 
+def live_view(df):
+    """Кнопка «Сколько тревог были бы лишними» и её ответ. На оценки не влияет."""
+    state, key = st.session_state, f"live_{st.session_state.file_no}"
+    if len(df) * (len(df) + 1) / 2 > rescue.LIVE_BUDGET:        # большой файл считался бы слишком долго
+        return
+    place = st.empty()
+    if not state.get(key) and place.button("Сколько быстрых тревог окажутся лишними?", key="live", type="tertiary", help="Проверим каждый перевод так, будто следующих ещё не было. Для демо-файла это занимает до минуты."):
+        bar = place.progress(0.0, "Проверяем переводы по одному…")
+        state[key] = live(df, lambda x: bar.progress(x, "Проверяем переводы по одному…"))
+    if state.get(key):
+        place.empty()
+        look.live(state[key])
+
+
+def no_time(df):
+    """Предупреждение о датах без времени: такие операции стоят на 00:00 и выглядят ночными."""
+    empty = int((df.timestamp == df.timestamp.dt.normalize()).sum())
+    if empty >= max(2, 0.05 * len(df)):
+        st.warning(f"У {empty} из {risk.plural(len(df), 'операции', 'операций', 'операций')} в дате нет времени, есть только день. Система считает, что они прошли в 00:00, "
+                   "поэтому ночь, паузы и серии переводов посчитаны неверно и лишних тревог будет больше. Лучше загрузить файл, где время указано.")
+
+
 def accounts_view(table, key, scheme=None):
     """Счета с причинами и кнопка, которая открывает выбранный счёт на графе."""
     st.caption(ACCOUNTS_NOTE)
@@ -241,7 +325,20 @@ def download(label, name, data, key):
                        help="Таблица CSV, открывается в Excel. Внутри риск, причины, номера операций, суммы, время и счета.")
 
 
-def cases_view(tx, accounts, cases, links):
+def decision_view(number):
+    """Решение аналитика по делу: попадает в досье, на оценку риска не влияет. Возвращает (решение, комментарий)."""
+    state = st.session_state
+    choice, comment = state.decisions.get(number) or (dossier.DECISIONS[0], "")
+    keys = [f"{x}_{state.file_no}_{number}" for x in ("choice", "comment")]
+    for key, value in zip(keys, (choice or dossier.DECISIONS[0], comment or "")):
+        state.setdefault(key, value)
+    left, right = st.columns([3, 2], vertical_alignment="bottom")
+    left.segmented_control("Решение аналитика для досье", dossier.DECISIONS, key=keys[0], on_change=decide, args=(number, keys))
+    right.text_input("Комментарий для досье", key=keys[1], max_chars=300, placeholder="Например: спросить, знает ли клиент получателя", on_change=decide, args=(number, keys))
+    return state[keys[0]] or dossier.DECISIONS[0], state[keys[1]]
+
+
+def cases_view(D, tx, accounts, cases, links):
     """Список дел, под ним выбранное дело: схема, операции и счета. Граф дела на вкладке «Граф»."""
     if cases.empty:
         st.info("Подозрительных схем в файле не нашлось. Оценки всех операций смотрите на вкладке «Операции».")
@@ -269,6 +366,13 @@ def cases_view(tx, accounts, cases, links):
             st.button(f"Показать дело {number} на графе", key="case_graph", type="primary", on_click=open_graph, args=(members.account.iloc[0], number))
             download(f"Скачать отчёт по делу {number}", f"Отчёт по делу {number}", key="report_case",
                      data=report.case_report(number, cases, inside, members, links, state.marked, state.source))
+            place = st.container(width="content")               # досье собираем после решения аналитика, оно ниже
+        choice, comment = decision_view(number)
+        ids = [D.id.index(x) for x in inside.transaction_id]
+        saved = story(D.df, case.case, ids)[1]
+        with place:
+            look.print_button(f"Досье по делу {number} для печати", dossier.page(number, D, cases, inside, members, links,
+                              rescue_words(D, sorted(ids), saved)["whole"] if saved else None, choice, comment, state.source))
     near = {n: f"Дело {n}: {', '.join(a[:3])}{' и другие' if len(a) > 3 else ''}"
             for n, a in report.related_cases(number, members.account, links).items()}
     if near:
@@ -288,8 +392,16 @@ def operations_view(tx, cases):
     """Все операции. От выбранной можно перейти к отправителю или получателю на графе."""
     high, middle = sum(tx.level == "высокий"), sum(tx.level == "средний")
     st.caption(f"Высокий риск: {high}, средний: {middle}. При равном риске выше та операция, где сумма больше.")
+    chosen = st.segmented_control("Показать риск", LEVELS, default=LEVELS[0], key=f"level_{st.session_state.file_no}") or LEVELS[0]
     left, right, _ = st.columns([2, 2, 1])
-    row = pick(tx.sort_values(["risk_score", "amount"], ascending=False, kind="stable"), RISKY_OPERATIONS, "operations")
+    why = st.container()                                        # объяснение стоит над таблицей, а операцию узнаём из таблицы
+    rows = tx if chosen == LEVELS[0] else tx[tx.level == chosen.lower()]
+    row = pick(rows.sort_values(["risk_score", "amount"], ascending=False, kind="stable"), RISKY_OPERATIONS, f"operations_{LEVELS.index(chosen)}")
+    with why:
+        if row is None:
+            look.empty("Выберите операцию в списке", "Здесь появится объяснение: почему это тревога или почему нет.")
+        else:
+            look.why(row)
     for place, side, name in ((left, "sender_account", "отправителя"), (right, "receiver_account", "получателя")):
         if row is None:
             place.button(f"Выберите операцию, чтобы открыть {name} на графе", key=f"open_{side}", disabled=True)
@@ -309,16 +421,24 @@ def marked_view(accounts):
     accounts_view(accounts[accounts.account.isin(marked)], f"marked_{len(marked)}")
 
 
-def risks_tab(tx, accounts, cases, links):
+def risks_tab(D, tx, accounts, cases, links):
     """Вкладка «Риски»: дела, операции и счета, самые рискованные сверху."""
     st.info("Оценка риска подсказывает, что проверить в первую очередь. Это не обвинение: система может ошибаться, решение принимает человек.")
-    look.share(tx)
+    no_time(tx)
+    minute = price(tx[risk.COLUMNS], cases[["case", "transactions"]]) if len(cases) else None
+    left, right = st.columns([1, 1], gap="large") if minute else (st.container(), None)
+    with left:
+        look.share(tx)
+    if minute:
+        with right:
+            look.minute(minute)
+            live_view(tx[risk.COLUMNS])
     st.space("small")
     names = [f"Дела ({len(cases)})", f"Операции ({len(tx)})", f"Счета ({len(accounts)})", "Отмеченные"]
     st.session_state.first_list = names[0]
     by_case, by_operation, by_account, by_mark = st.tabs(names, key=f"lists_{st.session_state.file_no}", on_change="rerun")
     with by_case:
-        cases_view(tx, accounts, cases, links)
+        cases_view(D, tx, accounts, cases, links)
     with by_operation:
         operations_view(tx, cases)
     with by_account:
@@ -345,7 +465,7 @@ def graph_tab(D, tx, accounts, cases, links, visible):
                               if isinstance(x, str) else f"Дело {x}. {cases.case[x - 1]}")
     steps = right.radio("Соседи счёта", list(STEPS), index=1, key="steps", format_func=STEPS.get, horizontal=True)
     row = accounts[accounts.account == account]
-    look.person(row.iloc[0], ACCOUNTS_NOTE)
+    look.person(row.iloc[0], ACCOUNTS_NOTE if row.level.iloc[0] != "низкий" else "Причины каждой операции есть на вкладке «Риски», список «Операции».")
     near = {n: f"Дело {n}. {cases.case[n - 1]}" for n in links.get(account, []) if n != scheme}
     if near:
         links_view(f"{account} есть {'в деле' if isinstance(scheme, str) else 'ещё в деле'}:", near, "graph_to", partial(open_graph, account))
@@ -363,19 +483,58 @@ def graph_tab(D, tx, accounts, cases, links, visible):
         case = None if isinstance(scheme, str) else cases.transactions[scheme - 1]
         start = D.id.index(case.split()[0] if case else scheme)
         title = f"Дело {scheme}. {cases.case[scheme - 1]}" if case else f"След денег операции {scheme}"
-        picture = scene(D, tx, accounts, start, case=case, account=account, steps=steps, title=title)
+        kind = cases.case[scheme - 1] if case else ""
+        picture = scene(D, tx, accounts, start, case=case, account=account, steps=steps, title=title, story=lambda ids: story(D.df, kind, ids))
         look.frame(render(picture), height(picture), f"Граф счёта {account}. {picture['title']}. {picture['note']}")
         st.caption("Выбранный счёт в светлой рамке. Наведите мышь на счёт или ленту, чтобы увидеть причины. Граф можно двигать мышью, масштаб меняют кнопки в углу или колесо с Ctrl."
-                   + (" Белую метку на шкале времени можно вести мышью: граф покажет, куда деньги дошли к этой минуте." if len(picture["flows"]) > 1 else ""))
+                   + (" Белую метку на шкале времени можно вести мышью: граф покажет, где были деньги и что система знала в ту минуту." if len(picture["flows"]) > 1 else ""))
+        if picture["rescue"]:
+            st.caption("Окно спасения это оценка по переводам из файла. Остаток на счёте и снятие наличных в файле не видны, а остановить перевод может только банк.")
+
+
+def trick_tab(visible):
+    """Вкладка «Обмани нас»: человек играет за мошенника на копии демо-файла и видит, где система ошибается."""
+    if not SAMPLE.exists():
+        st.info("Для игры нужен демо-файл transactions.csv в папке проекта.")
+        return
+    state = st.session_state
+    for key, value in zip(TRICK, next(iter(trick.EXAMPLES.values()))):
+        state.setdefault(key, value)
+    left, right = st.columns([2, 3], gap="large")
+    with left:
+        look.section("Попробуйте обмануть систему", "Вы мошенник: надо перевести деньги клиента на свой счёт через посредников. "
+                     "Все переводы вымышленные и уходят в копию демо-файла. На ваш файл, оценки и отчёты игра не влияет.")
+        with st.form("trick", border=False):
+            st.segmented_control("Как отправить", trick.WAYS, key="trick_way")
+            st.select_slider("Сумма", trick.AMOUNTS, key="trick_amount", format_func=risk.tenge)
+            st.select_slider("Пауза перед каждой пересылкой", trick.PAUSES, key="trick_pause", format_func=trick.wait)
+            st.select_slider("Сколько посредников", trick.MIDDLES, key="trick_middles")
+            st.form_submit_button("Отправить", type="primary", on_click=trick_send)
+        st.caption("Или готовый пример:")
+        with st.container(horizontal=True, gap="small"):
+            for n, name in enumerate(trick.EXAMPLES):
+                st.button(name, key=f"trick_{n}", on_click=trick_send, args=(name,))
+    if not visible:
+        return
+    move = state.get("move")
+    with right:
+        if not move:
+            look.empty("Здесь появится ответ системы", "Поставьте ползунки и нажмите «Отправить». Мы покажем, поймала ли вас система, а если нет, что вам помогло.")
+            return
+        x = trick_move(*move)
+        way, amount, pause, middles = move
+        look.trick(x, f"{way}, {risk.tenge(amount)}, пауза {trick.wait(pause)}, посредников: {middles}")
+    look.frame(x["html"], x["height"], f"Граф ваших переводов. {x['note']}")
+    show(x["mine"], RISKY_OPERATIONS)
 
 
 st.set_page_config(page_title="TRACE Lite", page_icon=str(Path(__file__).with_name("static") / "icon.png"), layout="wide")
-for name, value in {"marked": [], "file_no": 0, "opened": 0, "sample": False}.items():
+for name, value in {"marked": [], "decisions": {}, "file_no": 0, "opened": 0, "sample": False}.items():
     st.session_state.setdefault(name, value)
 df, st.session_state.source, error = read_file()
-look.style(photo=df is None and (st.session_state.get("tab", "Данные") != "Данные" or not SAMPLE.exists()))
+look.style(photo=df is None and (st.session_state.get("tab", "Данные") in ("Риски", "Граф") or not SAMPLE.exists()))
 look.brand()
-data, risks, graph = st.tabs(["Данные", "Риски", "Граф"], key="tab", on_change="rerun")
+data, risks, graph, game = st.tabs(["Данные", "Риски", "Граф", "Обмани нас"], key="tab", on_change="rerun")
 if df is None:
     with data:
         first_screen(error)
@@ -387,6 +546,8 @@ else:
         data_tab(df, st.session_state.source, result[0], result[2])
     D = risk.Data(df)
     with risks:
-        risks_tab(*result)
+        risks_tab(D, *result)
     with graph:
         graph_tab(D, *result, visible=graph.open)
+with game:
+    trick_tab(visible=game.open)

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Досье по делу %%NUMBER%%</title>
+<style>
+%%FONTS%%
+@page {size: A4; margin: 13mm 12mm}
+* {box-sizing: border-box; print-color-adjust: exact; -webkit-print-color-adjust: exact}
+body {margin: 0 auto; width: 186mm; font: 12px/17px "Golos Text", "Segoe UI", Arial, sans-serif; color: #1b1f24; background: #fff; font-variant-numeric: tabular-nums}
+header {display: flex; justify-content: space-between; gap: 24px; color: #4b5563; font-size: 11px; margin-bottom: 10px}
+h1 {font-size: 23px; line-height: 28px; font-weight: 600; margin: 0 0 4px}
+h2 {font-size: 14px; line-height: 19px; font-weight: 600; margin: 0 0 6px; break-after: avoid}
+p {margin: 0 0 4px; overflow-wrap: anywhere}
+section {margin-top: 16px}
+.hint {margin-top: 10px; padding: 7px 10px; border: 1px solid #c3ccd6; border-radius: 6px}
+.small, .more {color: #4b5563; font-size: 11px; line-height: 15px}
+dl {display: grid; grid-template-columns: repeat(6, auto); justify-content: space-between; gap: 6px 14px; margin: 12px 0 0}
+dl.four {grid-template-columns: repeat(4, 1fr); justify-content: normal; margin: 0 0 6px}
+dl.three {grid-template-columns: 1fr 1fr 1.3fr; justify-content: normal; margin: 0 0 6px}
+dt {color: #4b5563; font-size: 11px; line-height: 15px}
+dd {margin: 0; overflow-wrap: anywhere}
+dt + dd {font-size: 15px; line-height: 20px; font-weight: 600}
+svg {display: block; width: 100%; max-height: 118mm}
+section, tr, svg {break-inside: avoid}
+section.long {break-inside: auto}
+.ways path {fill: none; stroke: #9db6cf}
+.ways .tip {fill: #5f7f9f; stroke: none}
+.shield {fill: #33658f}
+.cards rect {fill: #f6f7f9; stroke: #aab4c0}
+svg text {font-family: "Golos Text", "Segoe UI", Arial, sans-serif; fill: #1b1f24; font-size: 9px}
+svg .who, svg .risk {font-size: 10.5px; font-weight: 600}
+svg .risk {text-anchor: end}
+svg .level {font-size: 9.5px; font-weight: 600}
+svg .role {fill: #4b5563}
+svg.tight .role {font-size: 7.8px}
+svg .when {text-anchor: middle}
+svg .sum, svg .when {paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round}
+svg .sum {font-size: 10px; font-weight: 600}
+svg.tight .sum {font-size: 9px}
+svg .no {fill: #33658f}
+svg .no2 {font-weight: 400}
+ul {margin: 0; padding-left: 17px}
+table {width: 100%; border-collapse: collapse; font-size: 11px; line-height: 15px}
+thead {display: table-header-group}
+th {text-align: left; font-weight: 600; color: #4b5563; border-bottom: 1.5px solid #7b8794; padding: 4px 6px 4px 0; vertical-align: bottom}
+td {border-bottom: 1px solid #dde2e8; padding: 4px 6px 4px 0; vertical-align: top; overflow-wrap: anywhere}
+.w {white-space: nowrap}
+.n {text-align: right; padding-right: 12px; white-space: nowrap}
+.decision {border: 1px solid #7b8794; border-radius: 6px; padding: 10px 12px}
+.decision b {font-size: 15px; line-height: 20px; font-weight: 600}
+.blank {height: 20px; border-bottom: 1px solid #aab4c0}
+.sign {display: grid; grid-template-columns: 2fr 1fr; gap: 24px; margin-top: 18px; color: #4b5563; font-size: 11px}
+.sign span {border-top: 1px solid #7b8794; padding-top: 3px}
+</style>
+</head>
+<body>
+<header><span>TRACE Lite, помощник аналитика</span><span>Файл: %%SOURCE%%. Составлено %%TODAY%%</span></header>
+<h1>Дело %%NUMBER%%. %%SCHEME%%</h1>
+<p>%%ABOUT%%</p>
+<p class="hint">%%NOTE%%</p>
+<dl>%%FACTS%%</dl>
+<section><h2>Ход денег</h2>%%PICTURE%%<p class="small">Цифра у суммы: порядок перевода. Число в карточке счёта: оценка риска.%%SHIELD%%</p></section>
+%%RESCUE%%
+<section><h2>Почему это стоит проверить</h2><p class="small">Причины самой рискованной операции дела, %%BEST%%:</p><ul>%%WHY%%</ul></section>
+<section class="decision"><h2>Решение аналитика</h2><b>%%DECISION%%</b>%%COMMENT%%<div class="sign"><span>Имя и подпись</span><span>Дата</span></div></section>
+<section class="long"><h2>Операции по порядку времени</h2>%%OPERATIONS%%</section>
+<section class="%%SPLIT%%"><h2>Счета дела</h2>%%ACCOUNTS%%<p class="small">Связанные дела: %%NEAR%%.</p></section>
+</body>
+</html>

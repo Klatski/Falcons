@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 
 import risk
-from graph import COLORS, FOLDER, page
+from graph import COLORS, FOLDER, VICTIM, page
 
 MONTHS = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
 LINK = "#9cc8ef"                                                     # тот же linkColor, что в config.toml
@@ -60,6 +60,37 @@ export default () => {
     if (tab && open && tab !== open) main.scrollTo({top: 0, behavior: "instant"});
     open = tab ?? open;
   }).observe(main, {subtree: true, attributes: true, attributeFilter: ["aria-selected"]});
+}""",
+)
+
+
+# досье: страница собирается в невидимом окне, и браузер сразу открывает печать. Там же выбирают «Сохранить как PDF»
+PRINT = st.components.v2.component(
+    "trace_print",
+    html='<button type="button"></button>',
+    css="""button {font: 400 .875rem/1.6 var(--st-font); height: 2.5rem; padding: 0 .75rem; color: var(--st-text-color); background: #191b1f; white-space: nowrap;
+  border: 1px solid var(--st-border-color); border-radius: var(--st-button-radius); cursor: pointer; touch-action: manipulation; transition: border-color .15s, transform .12s}
+button:hover {border-color: var(--st-primary-color); color: var(--st-primary-color)}
+button:active {transform: scale(.97)}
+button:focus-visible {outline: 2px solid var(--st-primary-color); outline-offset: 2px}""",
+    js="""export default ({data, parentElement}) => {
+  const button = parentElement.querySelector("button");
+  button.textContent = data.label;
+  button.onclick = () => {
+    document.getElementById("trace-dossier")?.remove();
+    const page = document.createElement("iframe");
+    page.id = "trace-dossier";
+    page.title = data.label;
+    page.setAttribute("aria-hidden", "true");
+    page.style.cssText = "position:fixed;left:-10000px;top:0;width:210mm;height:297mm;border:0";
+    page.onload = async () => {
+      await page.contentDocument.fonts.ready;
+      page.contentWindow.focus();
+      page.contentWindow.print();
+    };
+    page.srcdoc = data.html;
+    document.body.append(page);
+  };
 }""",
 )
 
@@ -148,6 +179,11 @@ def top(title, text, tag="h1", sign=None):
     st.html(f'<div class="top{" with-sign" if sign else ""}">{image}<div><{tag}>{escape(title)}</{tag}><p>{escape(solid(text))}</p></div></div>')
 
 
+def print_button(label, html):
+    """Кнопка, которая сразу открывает печать готовой страницы."""
+    PRINT(key="print", data={"label": label, "html": html}, width="content")
+
+
 def reveal(chosen):
     """Показать выбранное дело, если оно ниже края окна. chosen: что выбрано, пустая строка значит ничего."""
     REVEAL(key="reveal", data=chosen)
@@ -182,16 +218,68 @@ def share(tx):
     st.html(f'<div class="share"><div class="bar" aria-hidden="true">{bar}</div><dl>{rows}</dl></div>')
 
 
+def heading(level):
+    """Вопрос, на который отвечают причины."""
+    return {"высокий": "Почему тревога", "средний": "Почему средний риск"}.get(level, "Почему не тревога")
+
+
+def why(row):
+    """Объяснение одной операции: оценка и причины, у спокойной тоже."""
+    st.html(f'<div class="empty why"><h2>{heading(row.level)}: <span translate="no">{escape(row.transaction_id)}</span>, <b style="color:{COLORS[row.level]}">риск {row.risk_score}</b></h2>'
+            f'<ul>{"".join(f"<li>{escape(solid(x))}</li>" for x in row.reasons.split("; "))}</ul></div>')
+
+
+def section(title, text):
+    """Заголовок с пояснением."""
+    st.html(f'<div class="section"><h2>{escape(title)}</h2><p>{escape(text)}</p></div>')
+
+
+def trick(x, move):
+    """Ответ системы в игре «Обмани нас»: итог, что она заметила и что помогло её обойти."""
+    best = x["mine"].loc[x["mine"].risk_score.idxmax()]
+    title, text, color = {
+        "схема": ("Поймано", f"Система связала переводы в одну схему: {x['scheme'].lower()}. Самый высокий риск {x['top']}.", COLORS["высокий"]),
+        "признак": ("Поймано наполовину", f"Высокий риск есть ({x['top']}), но схемы система не увидела. Аналитик начнёт с отдельных переводов, а связь между ними ему придётся искать самому.", COLORS["средний"]),
+        "обошли": ("Вы обманули систему", f"Самый высокий риск {x['top']}, а высоким он считается с 70. Первыми эти переводы аналитик не проверит.", "var(--ink)"),
+    }[x["verdict"]]
+    items = lambda rows: "<ul>" + "".join(f"<li>{escape(solid(s))}</li>" for s in rows) + "</ul>"
+    parts = f"<h3>{heading(best.level)}: самый рискованный перевод</h3>{items(best.reasons.split('; '))}"
+    if x["changes"]:
+        parts += "<h3>Что вам помогло. Схему было бы видно, если:</h3>" + items(x["changes"]) + "<h3>Почему правила такие</h3>" + items(x["why"])
+        parts += '<p class="note">Это слабое место системы. Чтобы его закрыть, нужны данные, которых в файле нет: история клиента, устройство, жалобы.</p>'
+    else:
+        parts += '<p class="note">Попробуйте сложнее: пауза 30 часов или сумма 8 000 ₸.</p>'
+    if x["night"]:
+        parts += '<p class="note">Часть переводов попала на ночь. Это отдельный признак, поэтому с другой паузой риск может быть и ниже, и выше.</p>'
+    st.html(f'<div class="trick" role="status" style="--mark:{color}"><h2>{title}</h2><p class="move">{escape(solid(move))}</p><p>{escape(solid(text))}</p>{parts}</div>')
+
+
+def minute(price):
+    """Цена минуты: сколько денег ещё не дошло до последнего счёта через N минут после первой тревоги. Считает rescue.price()."""
+    rows = "".join(f'<div><dt>{escape(risk.duration(m / 60).replace(" 0 мин", ""))}</dt><dd><span aria-hidden="true"><i style="width:{s:.1%}"></i></span><b>{s:.0%}</b></dd></div>' for m, s in price["marks"])
+    some = f"Посчитано для {price['cases']} дел из {price['all']}, для остальных файл слишком большой. " if price["cases"] < price["all"] else ""
+    st.html(f'<div class="minute"><h3>Цена минуты</h3><p>В {risk.plural(price["cases"], "деле", "делах", "делах")} через посредников прошло {escape(solid(risk.tenge(price["total"])))}. '
+            f'Сколько из них ещё не дошло до последнего счёта через это время после первой тревоги:</p><dl>{rows}</dl><p class="note">{some}Тревогу считаем только по переводам, которые к той минуте уже прошли. Первая тревога бывает только о крупной сумме, схему видно позже. Дела, которые система не нашла, сюда не входят.</p></div>')
+
+
+def live(x):
+    """Цена быстрой тревоги: сколько тревог система потом сняла сама. Считает rescue.live()."""
+    alarms, extra = risk.plural(x["alarms"], "тревога", "тревоги", "тревог"), x["extra"]
+    st.html(f'<div class="minute"><p>Если проверять каждый перевод сразу, будет <b>{alarms}</b>. '
+            + (f'Из них <b>{extra}</b> система потом сняла сама' + (f', {x["payout"]} это зарплата: первые выплаты похожи на угон счёта' if x["payout"] else "") + ". " if extra else "Ни одну из них система потом не сняла. ")
+            + (f'Ещё {risk.plural(x["late"], "операция получила", "операции получили", "операций получили")} высокий риск только позже.' if x["late"] else "") + "</p></div>")
+
+
 def person(row, note):
     """Карточка счёта, note: откуда взяты причины. Номер и причины приходят из чужого файла, поэтому всё экранируем."""
     color = COLORS[row.level]
     word = ("операция", "операции", "операций")
     facts = (("Пришло", risk.tenge(row.sum_in), risk.plural(row.n_in, *word)), ("Ушло", risk.tenge(row.sum_out), risk.plural(row.n_out, *word)), ("Дела", row.cases or "нет", ""))
     table = "".join(f'<div><dt>{name}</dt><dd>{escape(solid(value))}</dd><dd class="small">{more}</dd></div>' for name, value, more in facts)
-    st.html(f'<div class="person"><section><h2 translate="no">{escape(row.account)}</h2><p>{escape(row.role)}</p>'
+    st.html(f'<div class="person"><section><h2 translate="no">{escape(row.account)}</h2><p class="{"shield" if row.role == VICTIM else ""}">{escape(row.role)}</p>'
             f'<div class="score" style="color:{color}"><b>{row.risk_score}</b> {row.level} риск</div><div class="meter"><i style="width:{row.risk_score}%;background:{color}"></i></div></section>'
             f'<section><dl>{table}</dl></section>'
-            f'<section><h3>Причины</h3><ul>{"".join(f"<li>{escape(solid(x))}</li>" for x in row.reasons.split("; "))}</ul><p class="note">{escape(note)}</p></section></div>')
+            f'<section><h3>{"Причины" if row.level != "низкий" else heading(row.level)}</h3><ul>{"".join(f"<li>{escape(solid(x))}</li>" for x in row.reasons.split("; "))}</ul><p class="note">{escape(note)}</p></section></div>')
 
 
 def timeline(tx, cases, key, on_open, limit=20000):

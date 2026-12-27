@@ -35,8 +35,8 @@
 [role="tab"]:focus-visible {outline: 2px solid var(--flow); outline-offset: 2px}
 
 /* ---------- кнопки ---------- */
-[data-testid="stBaseButton-primary"]:not(:disabled) {background: var(--ink); border-color: var(--ink); color: #141619}
-[data-testid="stBaseButton-primary"]:not(:disabled):hover {background: #fff; border-color: #fff; color: #141619}
+[data-testid="stBaseButton-primary"]:not(:disabled), [data-testid="stBaseButton-primaryFormSubmit"] {background: var(--ink); border-color: var(--ink); color: #141619}
+[data-testid="stBaseButton-primary"]:not(:disabled):hover, [data-testid="stBaseButton-primaryFormSubmit"]:hover {background: #fff; border-color: #fff; color: #141619}
 [data-testid^="stBaseButton"] {touch-action: manipulation; transition: background-color .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease), transform .12s var(--ease)}
 [data-testid^="stBaseButton"]:active:not(:disabled) {transform: scale(.97)}
 [data-testid^="stBaseButton"]:focus-visible {outline: 2px solid var(--flow); outline-offset: 2px; box-shadow: none}
@@ -84,6 +84,10 @@
 .empty h2 {font-size: 18px; line-height: 26px; font-weight: 500; margin: 0; padding: 0; color: var(--ink)}
 .empty p {margin: 4px 0 0; color: var(--soft); font-size: 15px; line-height: 22px; text-wrap: pretty}
 
+.why {border-style: solid; background: var(--card)}
+.why b {font-weight: 500}
+.why ul {margin: 6px 0 0; padding: 0 0 0 18px; font-size: 15px; line-height: 23px; color: var(--soft)}
+
 /* ---------- заголовки и карточки ---------- */
 .top h1, .top h2 {font-size: clamp(26px, 2.6vw, 36px); line-height: 1.16; font-weight: 500; letter-spacing: -.015em; margin: 0; padding: 0; color: var(--ink); text-wrap: balance}
 .top p {margin: 8px 0 0; color: var(--soft); font-size: 15px; line-height: 22px; max-width: 760px; text-wrap: pretty; overflow-wrap: anywhere}
@@ -96,9 +100,30 @@
 .share dt {display: flex; align-items: center; gap: 8px; color: var(--soft); font-size: 14px; line-height: 20px}
 .share dt i {width: 9px; height: 9px; border-radius: 3px}
 .share dd {margin: 2px 0 0; font-size: 26px; line-height: 32px; font-weight: 500}
+.section h2 {font-size: 24px; line-height: 30px; font-weight: 500; margin: 0; padding: 0; color: var(--ink)}
+.section p {margin: 8px 0 0; color: var(--soft); font-size: 15px; line-height: 23px; text-wrap: pretty}
+.trick {border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 22px 24px}
+.trick h2 {font-size: 28px; line-height: 34px; font-weight: 500; margin: 0; padding: 0; color: var(--mark)}
+.trick h3 {font-size: 15px; line-height: 21px; font-weight: 500; margin: 16px 0 4px; padding: 0; color: var(--ink)}
+.trick p {margin: 6px 0 0; color: var(--ink); font-size: 15px; line-height: 23px; text-wrap: pretty}
+.trick .move, .trick .note {color: var(--mute); font-size: 14px; line-height: 20px}
+.trick .note {margin-top: 14px}
+.trick ul {margin: 0; padding: 0 0 0 18px; font-size: 15px; line-height: 23px; color: var(--soft)}
+.minute h3 {font-size: 16px; line-height: 22px; font-weight: 500; margin: 0; padding: 0; color: var(--ink)}
+.minute p {margin: 2px 0 0; color: var(--soft); font-size: 14px; line-height: 20px; text-wrap: pretty}
+.minute dl {display: grid; gap: 6px; margin: 12px 0 10px; padding: 0 !important}
+.minute dl div {display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 12px}
+.minute dt {color: var(--soft); font-size: 14px; line-height: 20px}
+.minute dd {display: grid; grid-template-columns: 1fr 48px; align-items: center; gap: 12px; margin: 0}
+.minute dd span {height: 12px; border-radius: 0 4px 4px 0; background: rgba(127,182,230,.14)}
+.minute dd i {display: block; height: 12px; border-radius: 0 4px 4px 0; background: var(--flow)}
+.minute b {font-size: 15px; line-height: 20px; font-weight: 500; color: var(--ink); text-align: right}
+.minute .note {color: var(--mute); font-size: 13px}
 .person {display: grid; grid-template-columns: minmax(230px, 1fr) minmax(300px, 1.1fr) minmax(320px, 2fr); gap: 24px 40px; padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--card)}
 .person h2 {font-size: 26px; line-height: 32px; font-weight: 500; margin: 0; padding: 0; overflow-wrap: anywhere}
 .person p {margin: 4px 0 0; color: var(--soft); font-size: 15px; line-height: 22px}
+.person .shield::before {content: ""; display: inline-block; width: 14px; height: 16px; margin-right: 8px; vertical-align: -2px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 14'%3E%3Cpath fill='%237fb6e6' d='M6 0L12 2.2V6.6C12 10.2 9.4 12.9 6 14C2.6 12.9 0 10.2 0 6.6V2.2Z'/%3E%3C/svg%3E") center / contain no-repeat}
 .person .score {display: flex; align-items: baseline; gap: 10px; margin-top: 16px; font-size: 15px}
 .person .score b {font-size: 32px; line-height: 36px; font-weight: 500}
 .person .meter {height: 4px; border-radius: 2px; background: rgba(238,239,241,.12); margin-top: 10px; max-width: 240px}

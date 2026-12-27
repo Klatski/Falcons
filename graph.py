@@ -23,6 +23,8 @@ import risk
 
 COLORS = {"высокий": "#ff7d6b", "средний": "#f0b850", "низкий": "#a0a5ae"}
 FOLDER = Path(__file__).resolve().parent
+VICTIM = "источник, возможно пострадавший"                       # роль из risk.py: этих людей надо защищать, а не подозревать, поэтому рядом с номером щит
+SHIELD = "M6 0L12 2.2V6.6C12 10.2 9.4 12.9 6 14C2.6 12.9 0 10.2 0 6.6V2.2Z"        # щит 12 на 14, тот же рисунок в style.css
 CARD, CHIP = 176, 156                                               # ширина карточки счёта в следе и у соседа
 LONG = 6                                                            # столбик длиннее рисуем плотнее, иначе всё мелкое
 GAP = 9                                                             # между лентами у края карточки, чтобы стрелки не слипались
@@ -152,12 +154,13 @@ def sign(D, ids, levels, size=(120, 60)):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><g fill="none" stroke="#7fb6e6" stroke-opacity=".62">{lines}</g>{dots}</svg>')
 
 
-def scene(D, tx, accounts, start, window=48, case=None, account=None, steps=1, title=None):
+def scene(D, tx, accounts, start, window=48, case=None, account=None, steps=1, title=None, story=None):
     """Всё, что нарисовано на графе: карточки счетов, ленты переводов и соседи. Рисует это assets/flow.html.
 
     case: номера операций через пробел из cases.csv. Тогда показываем всё дело, а не след одной операции.
     account: выбранный счёт, он есть в следе или в деле. Обводим его и показываем его соседей на steps шагов (0, 1 или 2).
-    Без account соседей показываем у получателя операции, а в деле не показываем совсем."""
+    Без account соседей показываем у получателя операции, а в деле не показываем совсем.
+    story: функция «операции → (перемотка, окно спасения)» из rescue.py. С ней шкала времени показывает то, что было известно в ту минуту."""
     ahead, rest = trace(D, start, True, window)
     back, _ = trace(D, start, False, window)
     money = {i: float(m) for part in (back, ahead) for i, (_, m) in part.items()}
@@ -167,6 +170,8 @@ def scene(D, tx, accounts, start, window=48, case=None, account=None, steps=1, t
     info = accounts.set_index("account")
     order, cols = sorted(money), columns(D, money)
     level = {a: x for x, L in enumerate(cols) for a in L}
+    past, rescue = story(order) if story else (None, None)
+    was = {a: [wrap(x["accounts"][a][2]) if a in x["accounts"] and x["accounts"][a][2] != "обычный" else [] for x in past or []] for a in level}
 
     # ---------- ленты: толщина это сумма ----------
     sides = defaultdict(list)                                       # (счёт, "out" или "in") -> операции
@@ -190,7 +195,7 @@ def scene(D, tx, accounts, start, window=48, case=None, account=None, steps=1, t
             lines = wrap(role) if role != "обычный" else []
             if a in rest:
                 lines.append(f"осело до {risk.tenge(rest[a])}")
-            text = 16 + 18 * len(lines) + 13
+            text = 16 + 18 * max(map(len, [lines, *was[a]])) + 13      # при перемотке роль может занять больше строк
             sizes.append((a, lines, text, max(text + 26, span(sides[a, "out"]) + 20, span(sides[a, "in"]) + 20)))
         y = -(sum(s[3] for s in sizes) + space * (len(L) - 1)) / 2
         for a, lines, text, h in sizes:
@@ -274,13 +279,48 @@ def scene(D, tx, accounts, start, window=48, case=None, account=None, steps=1, t
         note += f" Других соседей у счёта {who} на таком расстоянии нет."
     legend = [["высокий", "Высокий риск"], ["средний", "Средний"], ["низкий", "Низкий"], ["", "Толщина ленты: сумма. Цифра: порядок по времени"],
               ["", ("" if case else "Суммы следа это оценка сверху. ") + "Граф показывает, что проверить, и не доказывает вину"]]
+    if any(info.role[c["id"]] == VICTIM for c in nodes + chips):
+        legend.insert(3, ["щит", "Возможно пострадавший"])
     boxes = [(c["x"], c["y"], c["x"] + c["w"], c["y"] + c["h"]) for c in nodes + chips]
     boxes += [(x - 24, y - 24, x + 24, y + 24) for f in flows for x, y in f["path"][1:-1]]
     x0, y0, x1, y1 = min(b[0] for b in boxes) - 28, min(b[1] for b in boxes) - 28, max(b[2] for b in boxes) + 28, max(b[3] for b in boxes) + 28
     used = [*spot, *(c["id"] for c in chips)]
-    return {"title": title or f"{'Дело с операцией' if case else 'След денег операции'} {D.id[start]}", "note": note, "legend": legend,
+    if past:
+        past = [{"accounts": {a: {"risk": s, "level": l, "role": r, "reasons": w.split("; "), "lines": was[a][k]} for a, (s, l, r, w) in x["accounts"].items()},
+                 "ops": {D.id[i]: [s, w.split("; ")] for i, (s, w) in x["ops"].items()}} for k, x in enumerate(past)]
+    return {"past": past, "rescue": rescue and rescue_words(D, order, rescue), "title": title or f"{'Дело с операцией' if case else 'След денег операции'} {D.id[start]}", "note": note, "legend": legend, "shield": [VICTIM, SHIELD],
             "accounts": {a: {"risk": int(info.risk_score[a]), "level": info.level[a], "role": info.role[a], "reasons": info.reasons[a].split("; ")} for a in used},
             "nodes": nodes, "flows": flows, "near": chips, "titles": titles, "chosen": account, "center": D.src[start], "box": [x0, y0, x1 - x0, y1 - y0]}
+
+
+def rescue_words(D, ids, w):
+    """Окно спасения словами: три или четыре надписи над графом для всего дела и три для каждого шага. Считает его rescue.window()."""
+    n = len(ids)
+    time = lambda i: f"{D.df.timestamp[i]:%d.%m %H:%M}"
+    if w["start"] is None:
+        whole = [["Окно спасения", "Его не было", "Высокий риск виден только по всему файлу, пока деньги шли, тревоги не было"]]
+    else:
+        first = w["start"]
+        whole = [["Окно спасения", risk.duration(w["minutes"] / 60), f"От первой тревоги {time(ids[first])} до последнего счёта {time(ids[w['closed']])}"],
+                 ["Первая тревога", f"На переводе {first + 1} из {n}", f"Риск {w['known'][first][0]}: {w['known'][first][1]}"]]
+        if w["sure"] != first:                                  # первая тревога бывает только о крупной сумме, схему видно позже
+            whole.append(["Схему видно", "Только по всему файлу", "Пока деньги шли, система видела крупную сумму, но не схему"] if w["sure"] is None else
+                         ["Схему видно", f"За {risk.duration(w['sure_minutes'] / 60)} до конца", f"С перевода {w['sure'] + 1} из {n}. До него тревога только о необычном переводе"])
+    end = "Деньги вернулись на первый счёт" if w["back"] else "Последний перевод через банкомат: возможно, деньги уже сняли" if w["atm"] else "Дальше по файлу этих денег не видно"
+    whole.append(["Чем кончилось", f"{risk.tenge(w['arrived'])} на {w['end']}", end])
+    steps = []
+    for k, (places, total) in enumerate(w["places"]):
+        score, why = w["known"][k]
+        if k >= w["closed"]:
+            place = ["Где деньги", f"{risk.tenge(w['arrived'])} на {w['end']}", end]
+        elif not places:                                        # первая часть денег уже дошла, а переводы ещё идут
+            place = ["Где деньги", f"Уже на {w['end']}", "Всё, что прошло к этой минуте, дошло до последнего счёта"]
+        else:
+            rest = ", ".join(f"{risk.tenge(m)} на {a}" for a, m in places[1:4]) + (" и другие" if len(places) > 4 else "")
+            place = ["Где деньги", f"До {risk.tenge(places[0][1])} на {places[0][0]}", f"Ещё {rest}" if rest else "Сумма по переводам, остаток на счёте в файле не указан"]
+        known = ["Что знала система", f"Риск {score}" if score >= 70 else f"Тревоги нет, риск {score}", why[:1].upper() + why[1:]]
+        steps.append([place, known])
+    return {"start": w["start"], "closed": w["closed"], "whole": whole, "steps": steps}
 
 
 @lru_cache
@@ -309,6 +349,7 @@ def height(picture, width=1240):
     """Высота окна, в которой надписи графа остаются читаемыми."""
     _, _, w, h = picture["box"]
     clock = 82 if len(picture["flows"]) > 1 else 0                  # шкала времени под графом
+    clock += 104 if picture["rescue"] else 0                        # окно спасения над графом
     return round(clock + max(300, min(1100, 150 + h * max(0.66, min(1.12, width / w)))))
 
 
