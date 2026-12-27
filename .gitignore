@@ -4,3 +4,8 @@ skills-lock.json
 __pycache__/
 .venv/
 .env
+# создаёт risk.py и graph.py
+details.csv
+accounts.csv
+cases.csv
+graph.html

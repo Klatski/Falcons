@@ -1,0 +1,3 @@
+[server]
+# Иначе при первом запуске на новом компьютере Streamlit ждёт в терминале email и не открывает страницу
+showEmailPrompt = false
