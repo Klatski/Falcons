@@ -60,12 +60,13 @@ ACCOUNTS = {"account": "Счёт"} | RISK | {
 LEVELS = ["Все", "Высокий", "Средний", "Низкий"]
 STEPS = {0: "нет", 1: "1 шаг", 2: "2 шага"}
 MAX_LINKS = 8                                                   # больше кнопок с делами рядом не ставим
+MAX_REASONS = 3                                                 # сколько связей между делами объясняем словами
 FIRST = 3                                                       # сколько дел показываем в блоке «Проверить первыми»
 
 
 @st.cache_data(show_spinner="Считаем риск…", max_entries=5)
 def analyze(df):
-    """Один расчёт на файл: щелчки по таблицам его не повторяют. К результату risk.analyze() добавлены только номера дел у счетов, рисунки схем у дел и слова «почему не тревога» у низкого риска."""
+    """Один расчёт на файл: щелчки по таблицам его не повторяют. К результату risk.analyze() добавлены только номера дел у счетов, след денег между делами, рисунки схем у дел и слова «почему не тревога» у низкого риска."""
     tx, accounts, cases = risk.analyze(df)
     tx["reasons"], accounts["reasons"] = calm.explain(risk.Data(df), tx, accounts)
     links = report.account_cases(tx, accounts, cases)
@@ -73,7 +74,7 @@ def analyze(df):
     money, row = SimpleNamespace(src=tx.sender_account.tolist(), dst=tx.receiver_account.tolist(), amt=tx.amount.tolist()), {x: i for i, x in enumerate(tx.transaction_id)}
     levels = dict(zip(accounts.account, accounts.level))
     cases["sign"] = [sign(money, [row[x] for x in ids.split()], levels) for ids in cases.transactions]
-    return tx, accounts, cases, links
+    return tx, accounts, cases, links, report.bonds(tx, accounts, cases)
 
 
 @st.cache_data(show_spinner=False)
@@ -122,7 +123,7 @@ def trick_move(way, amount, pause, middles):
     tx["reasons"], accounts["reasons"] = calm.explain(D, tx, accounts)
     mine = tx.set_index("transaction_id", drop=False).loc[ids].reset_index(drop=True)
     picture = scene(D, tx, accounts, D.id.index(ids[0]), case=" ".join(ids), title="Ваши переводы")
-    changes, why = trick.lesson({"amount": amount, "pause": pause, "middles": middles}, x["helped"])
+    changes, why = trick.lesson(way, {"amount": amount, "pause": pause, "middles": middles}, x["helped"])
     return {"verdict": x["verdict"], "scheme": x["scheme"], "top": x["top"], "mine": mine, "changes": changes, "why": why,
             "night": mine.reasons.str.contains("ноч").any(), "html": render(picture), "height": height(picture), "note": picture["note"]}
 
@@ -222,7 +223,7 @@ def first_screen(error):
         look.hero()
         upload()
         if error:
-            st.error(error)
+            st.error(look.plain(error))
         with st.container(horizontal=True, vertical_alignment="center", key="sample"):
             if SAMPLE.exists():
                 st.markdown("Нет файла под рукой?", width="content")
@@ -313,7 +314,7 @@ def accounts_view(table, key, scheme=None, by_role=False):
         key = f"{key}_{n}"                                      # у каждой роли своя таблица: выбранная строка хранится по номеру и в другой роли указала бы на чужой счёт
     place = st.container()                                      # кнопка стоит над таблицей, а счёт узнаём из таблицы
     row = pick(table, ACCOUNTS, key)
-    place.button("Выберите счёт в таблице, чтобы открыть его на графе" if row is None else f"Открыть {row.account} на графе",
+    place.button("Выберите счёт в таблице, чтобы открыть его на графе" if row is None else f"Открыть {look.plain(row.account)} на графе",
                  key=f"open_{key}", type="primary", disabled=row is None, on_click=open_graph,
                  args=(None if row is None else row.account, scheme))
 
@@ -329,11 +330,17 @@ def role_view(accounts):
 def links_view(text, found, key, on_click):
     """«Этот счёт есть ещё в деле №…». found: номер дела -> надпись на кнопке, которая его открывает."""
     place = st.container(horizontal=True, vertical_alignment="center", gap="small")
-    place.markdown(text, width="content")
+    place.markdown(look.plain(text), width="content")
     for number in list(found)[:MAX_LINKS]:
-        place.button(found[number], key=f"{key}_{number}", on_click=on_click, args=(number,))
+        place.button(look.plain(found[number]), key=f"{key}_{number}", on_click=on_click, args=(number,))
     if len(found) > MAX_LINKS:
         place.caption(f"и ещё в {risk.plural(len(found) - MAX_LINKS, 'деле', 'делах', 'делах')}, номера в колонке «Дела»", width="content")
+
+
+def trail(bonds):
+    """Почему дела связаны, словами: первые связи и сколько их ещё. bonds: связи из report.bonds()."""
+    more = len(bonds) - MAX_REASONS
+    return look.solid(look.plain(". ".join(x[3] for x in bonds[:MAX_REASONS]))) + "." + (f" И ещё связей: {more}." if more > 0 else "")
 
 
 def download(label, name, data, key):
@@ -370,7 +377,7 @@ def first_view(D, cases):
                 st.button("Открыть", key=f"open_first_{number}", on_click=open_case, args=(number,))
 
 
-def cases_view(D, tx, accounts, cases, links):
+def cases_view(D, tx, accounts, cases, links, bonds):
     """Список дел, под ним выбранное дело: схема, операции и счета. Граф дела на вкладке «Граф»."""
     alone = sum(tx.level[~tx.transaction_id.isin({x for ids in cases.transactions for x in ids.split()})] == "высокий")      # тревоги, которые ни в одно дело не вошли
     if cases.empty:
@@ -401,23 +408,28 @@ def cases_view(D, tx, accounts, cases, links):
         with st.container(horizontal=True, gap="small"):
             st.button(f"Показать дело {number} на графе", key="case_graph", type="primary", on_click=open_graph, args=(members.account.iloc[0], number))
             download(f"Скачать отчёт по делу {number}", f"Отчёт по делу {number}", key="report_case",
-                     data=report.case_report(number, cases, inside, members, links, state.marked, state.source))
+                     data=report.case_report(number, cases, inside, members, links, bonds, state.marked, state.source))
             place = st.container(width="content")               # досье собираем после решения аналитика, оно ниже
         st.html(look.honest(report.honest(case.case)))          # другая версия стоит рядом с решением: человек видит её до того, как выберет
         choice, comment = decision_view(number)
         ids = [D.id.index(x) for x in inside.transaction_id]
         saved = story(D.df, case.case, ids)[1]
         with place:
-            look.print_button(f"Досье по делу {number} для печати", dossier.page(number, D, cases, inside, members, links,
+            look.print_button(f"Досье по делу {number} для печати", dossier.page(number, D, cases, inside, members, links, bonds,
                               rescue_words(D, sorted(ids), saved)["whole"] if saved else None, choice, comment, state.source))
     near = {n: f"Дело {n}: {', '.join(a[:3])}{' и другие' if len(a) > 3 else ''}"
             for n, a in report.related_cases(number, members.account, links).items()}
     if near:
         links_view("Счета этого дела есть ещё в других делах:", near, f"case_{number}_to", open_case)
-        group, common = report.groups(links)[number], max(members.account, key=lambda a: len(links.get(a, [])))
-        with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-            st.button("Показать группу на графе", key="group_graph", on_click=open_graph, args=(common, group))
-            st.markdown(f"Вся группа связанных дел: {', '.join(map(str, group))}. Общий счёт бывает и случайным, это только подсказка.")
+        group = report.groups(bonds).get(number, ())
+        own = sorted((x for x in bonds if number in x[:2]), key=lambda x: not {*x[:2]} <= {*group})      # сначала связи внутри группы
+        if own:
+            with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+                if group:                                       # в большую группу дело могло не поместиться, но его связи всё равно показываем
+                    st.button("Показать группу на графе", key="group_graph", on_click=open_graph, args=(own[0][2], group))
+                st.markdown((f"Дела {', '.join(map(str, group[:-1]))} и {group[-1]}, возможно, связаны. " if group else "") + trail(own))
+        else:
+            st.caption(f"Общий счёт ещё не доказывает связь. Явного следа денег за {risk.plural(report.NEAR, 'день', 'дня', 'дней')} правило не нашло, но видит оно не всё: сравните дела сами.")
     else:
         st.caption("Счета этого дела в других делах не встречаются. Магазины не считаем.")
     st.markdown("### Операции дела по порядку времени")
@@ -425,7 +437,7 @@ def cases_view(D, tx, accounts, cases, links):
     st.markdown("### Счета дела")
     marked = [a for a in members.account if a in state.marked]
     if marked:
-        st.caption("Уже отмечены для проверки: " + ", ".join(marked))
+        st.caption("Уже отмечены для проверки: " + look.plain(", ".join(marked)))
     accounts_view(members, f"case_{number}", number)
 
 
@@ -448,7 +460,7 @@ def operations_view(tx, cases):
         if row is None:
             place.button(f"Выберите операцию, чтобы открыть {name} на графе", key=f"open_{side}", disabled=True)
             continue
-        place.button(f"Открыть {name} {row[side]} на графе", key=f"open_{side}", type="primary", on_click=open_graph,
+        place.button(f"Открыть {name} {look.plain(row[side])} на графе", key=f"open_{side}", type="primary", on_click=open_graph,
                      args=(row[side], case or row.transaction_id, row.transaction_id))
 
 
@@ -462,7 +474,7 @@ def marked_view(accounts):
     accounts_view(accounts[accounts.account.isin(marked)], f"marked_{len(marked)}")
 
 
-def risks_tab(D, tx, accounts, cases, links):
+def risks_tab(D, tx, accounts, cases, links, bonds):
     """Вкладка «Риски»: дела, операции и счета, самые рискованные сверху."""
     st.info("Оценка риска подсказывает, что проверить в первую очередь. Это не обвинение: система может ошибаться, решение принимает человек.")
     no_time(tx)
@@ -476,13 +488,13 @@ def risks_tab(D, tx, accounts, cases, links):
                 look.minute(minute)
                 live_view(tx[risk.COLUMNS])
         with st.expander("**Как считается риск:** признаки, баллы и граница 70", key=f"weights_{st.session_state.file_no}"):
-            look.weights(tx.risk_score)
+            look.weights(tx.risk_score, cases.case)
     st.space("small")
     names = [f"Дела ({len(cases)})", f"Операции ({len(tx)})", f"Счета ({len(accounts)})", "Отмеченные"]
     st.session_state.first_list = names[0]
     by_case, by_operation, by_account, by_mark = st.tabs(names, key=f"lists_{st.session_state.file_no}", on_change="rerun")
     with by_case:
-        cases_view(D, tx, accounts, cases, links)
+        cases_view(D, tx, accounts, cases, links, bonds)
     with by_operation:
         operations_view(tx, cases)
     with by_account:
@@ -491,7 +503,7 @@ def risks_tab(D, tx, accounts, cases, links):
         marked_view(accounts)
 
 
-def graph_tab(D, tx, accounts, cases, links, visible):
+def graph_tab(D, tx, accounts, cases, links, bonds, visible):
     """Вкладка «Граф»: выбранный счёт, его дело или след денег, соседи и отметка для проверки.
     Поля выбора рисуем всегда, иначе Streamlit их забудет. Сам граф только на открытой вкладке: в скрытой он не знает своего размера."""
     state = st.session_state
@@ -502,12 +514,13 @@ def graph_tab(D, tx, accounts, cases, links, visible):
     account = left.selectbox("Счёт", list(names), key="account", format_func=names.get)
     own = {D.id[i] for i in D.out.get(account, []) + D.inn.get(account, [])}
     operation = state.get("operation") if state.get("operation") in own else D.id[find(D, tx, account)]
-    group = report.groups(links).get(next(iter(links.get(account, [])), None))              # все дела одного счёта всегда в одной группе
-    schemes = [n for n, ids in enumerate(cases.transactions, 1) if own & set(ids.split())] + [group] * bool(group) + [operation]
+    groups = report.groups(bonds)
+    groups = list(dict.fromkeys(groups[n] for n in links.get(account, []) if n in groups))      # группы дел, где есть этот счёт
+    schemes = [n for n, ids in enumerate(cases.transactions, 1) if own & set(ids.split())] + groups + [operation]
     if state.get("scheme") not in schemes:
         state.scheme = schemes[0]
     scheme = middle.selectbox("Что показать", schemes, key="scheme", format_func=lambda x: f"След денег операции {x}" if isinstance(x, str)
-                              else f"Дело {x}. {cases.case[x - 1]}" if isinstance(x, int) else f"Группа из {risk.plural(len(x), 'дела', 'дел', 'дел')}")
+                              else f"Дело {x}. {cases.case[x - 1]}" if isinstance(x, int) else f"Группа из {risk.plural(len(x), 'дела', 'дел', 'дел')}: {', '.join(map(str, x))}")
     steps = right.radio("Соседи счёта", list(STEPS), index=1, key="steps", format_func=STEPS.get, horizontal=True)
     row = accounts[accounts.account == account]
     look.person(row.iloc[0], ACCOUNTS_NOTE if row.level.iloc[0] != "низкий" else "Причины каждой операции есть на вкладке «Риски», список «Операции».")
@@ -518,12 +531,12 @@ def graph_tab(D, tx, accounts, cases, links, visible):
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="actions"):
         st.button("Снять отметку" if marked else "Отметить для проверки", key="mark", on_click=mark, args=(account,),
                   type="secondary" if marked else "primary", width=210)
-        download(f"Скачать отчёт по счёту {account}", f"Отчёт по счёту {account}", key="report_account",
+        download(f"Скачать отчёт по счёту {look.plain(account)}", f"Отчёт по счёту {account}", key="report_account",
                  data=report.account_report(row.iloc[0], tx, accounts, cases, links, state.marked, state.source))
         if isinstance(scheme, int):
             st.button(f"Операции и счета дела {scheme}", key="to_case", on_click=open_risks, args=(scheme,))
         if marked:
-            st.markdown(f"**{account} отмечен для проверки.** Он в списке «Отмеченные» на вкладке «Риски».")
+            st.markdown(f"**{look.plain(account)} отмечен для проверки.** Он в списке «Отмеченные» на вкладке «Риски».")
     if visible:
         shown = [scheme] if isinstance(scheme, int) else scheme if isinstance(scheme, tuple) else []      # дела на графе: одно, вся группа или ни одного
         case, kind = " ".join(cases.transactions[n - 1] for n in shown), cases.case[scheme - 1] if len(shown) == 1 else ""
@@ -536,7 +549,7 @@ def graph_tab(D, tx, accounts, cases, links, visible):
                    + (" Белую метку на шкале времени можно вести мышью: граф покажет, "
                       + ("где были деньги и что система знала в ту минуту." if picture["past"] else "какие переводы к той минуте уже прошли.") if len(picture["flows"]) > 1 else ""))
         if len(shown) > 1:
-            st.caption("Дела попали в группу из-за общих счетов. Общий счёт бывает и случайным: группа подсказывает, что посмотреть вместе, но связь не доказывает.")
+            st.caption(f"Почему дела в одной группе. {trail([x for x in bonds if {*x[:2]} <= {*shown}])} Группа подсказывает, что посмотреть вместе, но связь не доказывает.")
         if picture["rescue"]:
             st.caption("Окно спасения это оценка по переводам из файла. Остаток на счёте и снятие наличных в файле не видны, а остановить перевод может только банк.")
 

@@ -165,7 +165,8 @@
   .st-key-first {grid-template-columns: 1fr}
   .weights table {font-size: 13px; line-height: 18px}
   .weights tbody th, .weights .points {white-space: normal}
-  .weights th, .weights td {padding-right: 8px; overflow-wrap: anywhere}
+  .weights th, .weights td {padding-right: 8px}
+  .weights td {overflow-wrap: anywhere}
   .weights .points {min-width: 52px}
 }
 @media (max-width: 1080px) {.person {grid-template-columns: 1fr 1fr} .person section:last-child {grid-column: 1 / -1}}

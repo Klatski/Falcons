@@ -15,6 +15,8 @@ NOTE = ("Оценка риска это подсказка, что провер�
 ACCOUNTS_NOTE = ("Причины взяты из самой рискованной операции счёта, а если счёт есть в нескольких делах, то из двух. "
                  "Обычная сумма в них относится к отправителю операции.")
 SHOP = "похож на магазин"
+NEAR = 7                                                        # дней между делами: дальше не связываем, иначе в длинном файле все клиенты сцепятся в одну группу
+MAX_GROUP = 8                                                   # дел в одной группе: больше на графе не разобрать
 SCHEMES = {                                                     # что значит название дела, простыми словами
     "Цепочка посредников": "Деньги прошли через несколько счетов подряд: каждый получал их и вскоре отправлял дальше.",
     "Круг": "Деньги прошли через несколько счетов и вернулись туда, откуда ушли.",
@@ -67,13 +69,59 @@ def related_cases(number, members, links):
     return dict(sorted(found.items()))
 
 
-def groups(links):
-    """Группы дел, связанных общими счетами: номер дела -> номера всех дел его группы. Дел без общих счетов здесь нет.
-    Это связные части графа: если общий счёт есть у дел 5 и 8, а другой у дел 8 и 12, все три дела в одной группе."""
+def bonds(tx, accounts, cases):
+    """След денег между делами: [(дело, дело, счёт, объяснение), …], сначала самые близкие по времени.
+    Просто общего счёта мало: обычный клиент попадает в разные дела и случайно. Дела связывает:
+    общий перевод; счёт, который почти все деньги одного дела потом отправил в другое; счёт, который получил деньги обоих дел.
+    «Почти все» это 75-105%, как в risk.money_links(), от того, что на счёте ещё осталось. Дальше NEAR дней не ищем.
+    Деньги дела это его операции с высоким риском."""
+    shops, found = set(accounts.account[accounts.role == SHOP]), {}
+    order, high = {x: i for i, x in enumerate(tx.transaction_id)}, (tx.level == "высокий").tolist()
+    src, dst, amount, time = (tx[x].tolist() for x in ("sender_account", "receiver_account", "amount", "timestamp"))
+    came, left, where = defaultdict(dict), defaultdict(dict), defaultdict(list)     # счёт -> {номер дела: его операции по порядку времени}, операция -> дела
+    for number, ids in enumerate(cases.transactions, 1):
+        for i in sorted(order[x] for x in ids.split()):
+            if high[i]:
+                where[i].append(number)
+                for side, account in ((left, src[i]), (came, dst[i])):
+                    side[account].setdefault(number, []).append(i)
+    total = lambda ids: sum(amount[i] for i in ids)
+    hours = lambda i, j: (time[j] - time[i]).total_seconds() / 3600
+
+    def tie(gap, one, two, account, why):
+        """Одну пару дел через один счёт объясняем один раз, первое объяснение самое сильное."""
+        found.setdefault((account, *sorted((one, two))), (gap, one, two, account, why))
+
+    for i, numbers in where.items():
+        for one, two in zip(numbers, numbers[1:]):
+            tie(0, one, two, src[i], f"{src[i]} отправил {dst[i]} {risk.tenge(amount[i])}, и этот перевод есть в делах {one} и {two}")
+    for account in came.keys() - shops:
+        got, gone = sorted(came[account].items(), key=lambda x: x[1][-1]), {i for ids in left[account].values() for i in ids}
+        for one, ids in got:
+            for two, sent in left[account].items():
+                later = [i for i in sent if i > ids[-1] and one not in where[i]]
+                if not later or hours(ids[-1], later[-1]) > 24 * NEAR:
+                    continue
+                rest = total(ids) - total(i for i in gone if ids[0] < i < later[0])      # что ушло до этого, второй раз не считаем
+                if 0.75 * rest <= total(later) <= 1.05 * rest:
+                    gap = hours(ids[-1], later[-1])
+                    pause = risk.plural(int(gap // 24), "день", "дня", "дней") if gap >= 24 else risk.duration(gap)
+                    kept = f", оставил {risk.tenge(rest)}" if rest < total(ids) else ""
+                    tie(gap, one, two, account, f"{account} получил {risk.tenge(total(ids))} в деле {one}{kept} и через {pause} отправил {risk.tenge(total(later))} в деле {two}")
+        for (one, a), (two, b) in zip(got, got[1:]):                # соседние по времени: группа выходит та же, а пар намного меньше
+            if not set(a) & set(b) and hours(a[-1], b[-1]) <= 24 * NEAR:
+                tie(hours(a[-1], b[-1]), one, two, account, f"{account} получил деньги в делах {one} и {two}: {risk.tenge(total(a))} и {risk.tenge(total(b))}")
+    return [tuple(x) for _, *x in sorted(found.values())]
+
+
+def groups(bonds):
+    """Группы связанных дел: номер дела -> номера всех дел его группы. Дел без связей здесь нет.
+    Это связные части графа: если дело 5 связано с делом 8, а дело 8 с делом 12, все три в одной группе.
+    Связи идут от близких по времени к далёким. Если группа стала бы больше MAX_GROUP, связь пропускаем."""
     found = {}
-    for numbers in links.values():
-        if len(numbers) > 1:
-            whole = set(numbers).union(*(found.get(n, ()) for n in numbers))
+    for one, two, *_ in bonds:
+        whole = {one, two}.union(found.get(one, ()), found.get(two, ()))
+        if len(whole) <= MAX_GROUP:
             found.update(dict.fromkeys(whole, whole))
     return {n: tuple(sorted(whole)) for n, whole in found.items()}
 
@@ -120,7 +168,7 @@ def why(reasons):
     return [f"Причина {k}: {text}" for k, text in enumerate(reasons.split("; "), 1)]
 
 
-def case_report(number, cases, operations, members, links, marked, source):
+def case_report(number, cases, operations, members, links, bonds, marked, source):
     """Отчёт по делу. operations и members: операции и счета этого дела, marked: счета, которые отметил аналитик."""
     case = cases.iloc[number - 1]
     top = operations.loc[operations.risk_score.idxmax()]
@@ -137,8 +185,9 @@ def case_report(number, cases, operations, members, links, marked, source):
         f"Начало: {moment(first)}" + (f". Конец: {moment(last)}. Длилось: {case.duration}" if len(operations) > 1 else ""),
         f"Самая рискованная операция: {top.transaction_id}", *why(top.reasons),
         *(f"{title}: {text}" for title, text in honest(case.case)),
-        *(f"Связано с делом №{n} ({cases.case[n - 1]}), общие счета: {', '.join(a)}" for n, a in near.items()),
-        *([] if near else ["Связанных дел нет. Общие магазины не считаем"]),
+        *(f"След денег в другое дело: {why}" for one, two, _, why in bonds if number in (one, two)),
+        *(f"Общие счета с делом №{n} ({cases.case[n - 1]}): {', '.join(a)}" for n, a in near.items()),
+        *([] if near else ["Общих счетов с другими делами нет. Магазины не считаем"]),
         "Отмечены для проверки: " + (", ".join(checked) or "пока нет"),
     ]
     return build(f"Отчёт по делу №{number}", facts, operations, "Счета дела", members, links)

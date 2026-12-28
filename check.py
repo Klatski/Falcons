@@ -3,7 +3,8 @@
 Запуск:  python check.py transactions.csv
 1) в копии файла вставляются придуманные схемы и честные ситуации, похожие на них;
 2) в другие копии вставляются честные ситуации, на которых система ошибается чаще всего: их видно отдельной таблицей;
-3) время операций перемешивается: всё, что найдено после этого по схемам, случайно.
+3) ещё в одни копии вставляются мелкие суммы: цепочки мошенников, быстрые и медленные, и честная пересылка между знакомыми;
+4) время операций перемешивается: всё, что найдено после этого по схемам, случайно.
 Ограничение: схемы придумали мы сами, точность на реальном мошенничестве это не доказывает.
 """
 import sys
@@ -134,6 +135,28 @@ def mistakes(df, seed):
     return pd.concat([df.assign(kind="файл", name="файл"), extra], ignore_index=True)
 
 
+def small(df, seed):
+    """Копия файла с мелкими суммами: быстрая и медленная цепочки мошенников и честная пересылка между знакомыми, четыре раза за файл.
+    Тоже отдельно: лишние мелкие переводы сдвинули бы обычную сумму файла."""
+    r, rows, people = np.random.default_rng(seed), [], sorted(set(df.sender_account))
+    start, days, city = df.timestamp.min().normalize(), max(3, (df.timestamp.max() - df.timestamp.min()).days - 3), df.city.mode().iloc[0]
+    hours = lambda a, b: pd.Timedelta(hours=float(r.uniform(a, b)))
+    for name, pause in (("мелкая цепочка, паузы до 2 ч", (.1, 2)), ("мелкая цепочка, паузы 2-6 ч", (2, 6))):
+        path, t, x = [str(a) for a in r.choice(people, 5, replace=False)], start + hours(0, days * 24), r.uniform(5_000, 9_000)
+        for a, b in zip(path, path[1:]):
+            rows.append((f"Z{len(rows):05d}", t, a, b, float(round(x, -2)), "mobile", city, 300, FRAUD, name))
+            t += hours(*pause); x *= r.uniform(.9, .99)
+    home, x = df.groupby("sender_account").city.agg(lambda x: x.mode().iloc[0]), .3 * df.amount.median()
+    friends = [str(a) for a in r.choice(people, 4, replace=False)]
+    for k in range(4):                                          # пока знакомые не платили друг другу в два разных дня, система не знает, что они знакомы
+        t, name = start + pd.Timedelta(days=k * days // 4) + hours(10, 18), "мелочь знакомым, " + ("первые 2 раза" if k < 2 else "потом")
+        for a, b, share in zip(friends, friends[1:], (1, 1, .95)):
+            rows.append((f"Z{len(rows):05d}", t, a, b, max(100.0, float(round(x * share, -2))), "mobile", home[a], 300, HONEST, name))
+            t += hours(.1, 1.5)
+    extra = pd.DataFrame(rows, columns=risk.COLUMNS + ["kind", "name"])
+    return pd.concat([df.assign(kind="файл", name="файл"), extra], ignore_index=True)
+
+
 def show(df, make):
     """Вставить ситуации в копии файла и напечатать, у какой доли операций вышло 70+."""
     parts = []
@@ -153,6 +176,8 @@ def main(path):
     show(df, inject)
     print(f"Где система ошибается чаще всего, ещё {COPIES} копий: эти люди ни в чём не виноваты, а тревога есть")
     show(df, mistakes)
+    print(f"Мелкие суммы, ещё {COPIES} копий: цепочки мошенников и честная пересылка между знакомыми")
+    show(df, small)
 
     timed = "круг|цепочка|веер|перевели на|отправител|транзит|на .* разн|чуть ниже .* одному"
     count = lambda tx: int(tx[tx.risk_score >= 70].reasons.str.contains(timed).sum())

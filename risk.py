@@ -198,7 +198,12 @@ def split_links(D, links, span=2):
 
 def find_chains(D, links, min_len=3, max_len=7):
     found = []
-    def dfs(path, seen):
+    # мелкие суммы люди шлют друг другу каждый день: такой цепочке верим, только если каждый за 2 часа отдал дальше почти всё.
+    # Магазин, постоянный получатель и зарплата не в счёт, как и у быстрого транзита в analyze()
+    calm = lambda i: D.dst[i] in D.shops or D.regular(i) or i in D.payout
+    quick = {i: [j for j in js if D.t[j] - D.t[i] <= 2 and 0.85 * D.amt[i] <= D.amt[j] <= D.amt[i] and not calm(j)]
+             for i, js in links.items() if D.amt[i] < D.median and not calm(i)}
+    def dfs(path, seen, links):
         extended = False
         if len(path) < max_len:
             for j in links.get(path[-1], []):
@@ -207,12 +212,11 @@ def find_chains(D, links, min_len=3, max_len=7):
                         found.append(("Круг", path + [j])); extended = True
                 elif D.dst[j] not in seen:
                     extended = True
-                    dfs(path + [j], seen | {D.dst[j]})
+                    dfs(path + [j], seen | {D.dst[j]}, links)
         if not extended and len(path) >= min_len:
             found.append(("Цепочка посредников", path))
     for i in list(links):
-        if D.amt[i] >= D.median:
-            dfs([i], {D.src[i], D.dst[i]})
+        dfs([i], {D.src[i], D.dst[i]}, links if D.amt[i] >= D.median else quick)
     found.sort(key=lambda s: (-len(s[1]), s[0] != "Круг"))
     result = []
     for kind, p in found:                                   # убираем куски более длинных схем

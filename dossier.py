@@ -106,7 +106,7 @@ def table(head, rows, numbers=(), whole=None):
             + "".join(f'<tr>{"".join(f"<td{side(k)}>{text(x)}</td>" for k, x in enumerate(row))}</tr>' for row in rows) + "</tbody></table>")
 
 
-def page(number, D, cases, operations, members, links, rescue, decision, comment, source):
+def page(number, D, cases, operations, members, links, bonds, rescue, decision, comment, source):
     """Страница досье. operations и members: операции и счета дела, rescue: три или четыре надписи окна спасения из graph.rescue_words() или None."""
     case, info = cases.iloc[number - 1], members.set_index("account")
     ids = sorted(D.id.index(x) for x in operations.transaction_id)
@@ -114,7 +114,7 @@ def page(number, D, cases, operations, members, links, rescue, decision, comment
     first, last = operations.timestamp.min(), operations.timestamp.max()
     facts = (("Риск дела", f"{case.risk_score} из 100"), ("Сумма", risk.tenge(case.amount)), ("Операций", len(operations)), ("Счетов", len(members)),
              ("Начало", f"{first:%d.%m.%Y %H:%M}"), ("Длилось", case.duration if last > first else "одна операция"))
-    near = report.related_cases(number, members.account, links)
+    near, trail = report.related_cases(number, members.account, links), [why for one, two, _, why in bonds if number in (one, two)]
     rows = [(k, x.transaction_id, f"{x.timestamp:%d.%m %H:%M}", x.sender_account, x.receiver_account, risk.tenge(x.amount), x.risk_score, x.reasons.split("; ")[0])
             for k, x in enumerate(operations.sort_values("timestamp", kind="stable").itertuples(), 1)]
     people = [(x.account, x.risk_score, x.role, risk.tenge(x.sum_in), risk.tenge(x.sum_out), ", ".join(f"№{n}" for n in links.get(x.account, []) if n != number) or "нет") for x in members.itertuples()]
@@ -131,7 +131,8 @@ def page(number, D, cases, operations, members, links, rescue, decision, comment
         "DECISION": text(decision), "COMMENT": f"<p>{text(comment)}</p>" if comment.strip() else '<p class="blank"></p><p class="blank"></p>',
         "OPERATIONS": table(("№", "Операция", "Время", "Отправитель", "Получатель", "Сумма", "Риск", "Главная причина"), rows, (0, 5, 6), 2),
         "SPLIT": "long" if len(members) > 25 else "", "ACCOUNTS": table(("Счёт", "Риск", "Роль", "Пришло", "Ушло", "Другие дела"), people, (1, 3, 4)),
-        "NEAR": "; ".join(f"№{n} ({text(cases.case[n - 1])}), общие счета: {text(', '.join(a))}" for n, a in near.items()) or "нет, общие магазины не считаем",
+        "NEAR": (f"След денег в другие дела: {text('; '.join(trail))}. " if trail else "") + "Общие счета с другими делами: "
+                + ("; ".join(f"№{n} ({text(cases.case[n - 1])}): {text(', '.join(a))}" for n, a in near.items()) or "нет, магазины не считаем"),
         "NOTE": " ".join(report.NOTE), "SOURCE": text(source), "TODAY": f"{datetime.now():%d.%m.%Y}", "FONTS": fonts(),
     }
     html = (FOLDER / "assets" / "dossier.html").read_text(encoding="utf-8")
