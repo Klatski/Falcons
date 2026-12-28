@@ -170,7 +170,7 @@ def open_row():
 
 
 def open_graph(account, scheme=None, operation=None):
-    """Переход к счёту на вкладке «Граф». scheme: номер дела или операция, след которой рисуем."""
+    """Переход к счёту на вкладке «Граф». scheme: номер дела, номера дел группы или операция, след которой рисуем."""
     st.session_state.update(tab="Граф", account=account, scheme=scheme, operation=operation)
 
 
@@ -236,7 +236,7 @@ def data_tab(df, name, tx, cases):
     high = int((tx.level == "высокий").sum())
     left, right = st.columns([3, 2], gap="large", vertical_alignment="center")
     with left:
-        look.top(f"{look.number(len(df))} {risk.plural(len(df), 'операция', 'операции', 'операций').split()[1]}. " + (f"Проверить первыми {high}" if high else "Высокого риска нет"),
+        look.top(f"{look.number(len(df))} {risk.plural(len(df), 'операция', 'операции', 'операций').split()[1]}. " + (f"Высокий риск у {high}" if high else "Высокого риска нет"),
                  f"{name}, {look.period(df.timestamp)}")
     with right:
         upload("CSV-файл с операциями" if st.session_state.get("file") else "Открыт пример. Загрузите свой файл")
@@ -372,15 +372,18 @@ def first_view(D, cases):
 
 def cases_view(D, tx, accounts, cases, links):
     """Список дел, под ним выбранное дело: схема, операции и счета. Граф дела на вкладке «Граф»."""
+    alone = sum(tx.level[~tx.transaction_id.isin({x for ids in cases.transactions for x in ids.split()})] == "высокий")      # тревоги, которые ни в одно дело не вошли
     if cases.empty:
-        st.info("Подозрительных схем в файле не нашлось. Оценки всех операций смотрите на вкладке «Операции».")
+        st.info("Подозрительных схем в файле не нашлось. " + (
+            f"Но у {risk.plural(alone, 'операции', 'операций', 'операций')} высокий риск: начните с них на вкладке «Операции»." if alone else "Оценки всех операций смотрите на вкладке «Операции»."))
         return
     operations = tx.set_index("transaction_id", drop=False)
     top = [operations.risk_score[ids.split()].idxmax() for ids in cases.transactions]     # самая рискованная операция дела
     cases = cases.assign(number=range(1, len(cases) + 1), level=cases.risk_score.map(risk.level),
                          reason=[text.split("; ")[0] for text in operations.reasons[top]], picture=[look.picture(x) for x in cases.sign], open="Открыть")
     first_view(D, cases)
-    st.caption("Дело это одна схема. Нажмите на строку, чтобы открыть дело.")
+    st.caption("Дело это одна схема. Нажмите на строку, чтобы открыть дело." + (
+        f" Ещё у {risk.plural(alone, 'операции', 'операций', 'операций')} высокий риск без схемы, они на вкладке «Операции»." if alone else ""))
     state = st.session_state
     case = pick(cases, CASES | {"open": st.column_config.ButtonColumn("", width=90, type="tertiary", key="open_row", on_click=open_row)}, "cases", height=400)
     with st.container(key="chosen"):
@@ -400,6 +403,7 @@ def cases_view(D, tx, accounts, cases, links):
             download(f"Скачать отчёт по делу {number}", f"Отчёт по делу {number}", key="report_case",
                      data=report.case_report(number, cases, inside, members, links, state.marked, state.source))
             place = st.container(width="content")               # досье собираем после решения аналитика, оно ниже
+        st.html(look.honest(report.honest(case.case)))          # другая версия стоит рядом с решением: человек видит её до того, как выберет
         choice, comment = decision_view(number)
         ids = [D.id.index(x) for x in inside.transaction_id]
         saved = story(D.df, case.case, ids)[1]
@@ -410,6 +414,10 @@ def cases_view(D, tx, accounts, cases, links):
             for n, a in report.related_cases(number, members.account, links).items()}
     if near:
         links_view("Счета этого дела есть ещё в других делах:", near, f"case_{number}_to", open_case)
+        group, common = report.groups(links)[number], max(members.account, key=lambda a: len(links.get(a, [])))
+        with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+            st.button("Показать группу на графе", key="group_graph", on_click=open_graph, args=(common, group))
+            st.markdown(f"Вся группа связанных дел: {', '.join(map(str, group))}. Общий счёт бывает и случайным, это только подсказка.")
     else:
         st.caption("Счета этого дела в других делах не встречаются. Магазины не считаем.")
     st.markdown("### Операции дела по порядку времени")
@@ -434,12 +442,12 @@ def operations_view(tx, cases):
         if row is None:
             look.empty("Выберите операцию в списке", "Здесь появится объяснение: почему это тревога или почему нет.")
         else:
-            look.why(row)
+            case = next((n for n, ids in enumerate(cases.transactions, 1) if row.transaction_id in ids.split()), None)
+            look.why(row, report.honest(cases.case[case - 1] if case else row.reasons) if row.level == "высокий" else ())
     for place, side, name in ((left, "sender_account", "отправителя"), (right, "receiver_account", "получателя")):
         if row is None:
             place.button(f"Выберите операцию, чтобы открыть {name} на графе", key=f"open_{side}", disabled=True)
             continue
-        case = next((n for n, ids in enumerate(cases.transactions, 1) if row.transaction_id in ids.split()), None)
         place.button(f"Открыть {name} {row[side]} на графе", key=f"open_{side}", type="primary", on_click=open_graph,
                      args=(row[side], case or row.transaction_id, row.transaction_id))
 
@@ -459,13 +467,16 @@ def risks_tab(D, tx, accounts, cases, links):
     st.info("Оценка риска подсказывает, что проверить в первую очередь. Это не обвинение: система может ошибаться, решение принимает человек.")
     no_time(tx)
     minute = price(tx[risk.COLUMNS], cases[["case", "transactions"]]) if len(cases) else None
-    left, right = st.columns([1, 1], gap="large") if minute else (st.container(), None)
+    left, right = st.columns([1, 1], gap="large")
     with left:
         look.share(tx)
-    if minute:                                                  # свёрнуто в одну строку с главным числом, чтобы список дел был виден сразу
-        with right, st.expander(look.minute_title(minute), key=f"minute_{st.session_state.file_no}"):
-            look.minute(minute)
-            live_view(tx[risk.COLUMNS])
+    with right.container(gap="xsmall"):                         # свёрнуто в две строки, чтобы список дел был виден сразу
+        if minute:
+            with st.expander(look.minute_title(minute), key=f"minute_{st.session_state.file_no}"):
+                look.minute(minute)
+                live_view(tx[risk.COLUMNS])
+        with st.expander("**Как считается риск:** признаки, баллы и граница 70", key=f"weights_{st.session_state.file_no}"):
+            look.weights(tx.risk_score)
     st.space("small")
     names = [f"Дела ({len(cases)})", f"Операции ({len(tx)})", f"Счета ({len(accounts)})", "Отмеченные"]
     st.session_state.first_list = names[0]
@@ -491,36 +502,41 @@ def graph_tab(D, tx, accounts, cases, links, visible):
     account = left.selectbox("Счёт", list(names), key="account", format_func=names.get)
     own = {D.id[i] for i in D.out.get(account, []) + D.inn.get(account, [])}
     operation = state.get("operation") if state.get("operation") in own else D.id[find(D, tx, account)]
-    schemes = [n for n, ids in enumerate(cases.transactions, 1) if own & set(ids.split())] + [operation]
+    group = report.groups(links).get(next(iter(links.get(account, [])), None))              # все дела одного счёта всегда в одной группе
+    schemes = [n for n, ids in enumerate(cases.transactions, 1) if own & set(ids.split())] + [group] * bool(group) + [operation]
     if state.get("scheme") not in schemes:
         state.scheme = schemes[0]
-    scheme = middle.selectbox("Что показать", schemes, key="scheme", format_func=lambda x: f"След денег операции {x}"
-                              if isinstance(x, str) else f"Дело {x}. {cases.case[x - 1]}")
+    scheme = middle.selectbox("Что показать", schemes, key="scheme", format_func=lambda x: f"След денег операции {x}" if isinstance(x, str)
+                              else f"Дело {x}. {cases.case[x - 1]}" if isinstance(x, int) else f"Группа из {risk.plural(len(x), 'дела', 'дел', 'дел')}")
     steps = right.radio("Соседи счёта", list(STEPS), index=1, key="steps", format_func=STEPS.get, horizontal=True)
     row = accounts[accounts.account == account]
     look.person(row.iloc[0], ACCOUNTS_NOTE if row.level.iloc[0] != "низкий" else "Причины каждой операции есть на вкладке «Риски», список «Операции».")
     near = {n: f"Дело {n}. {cases.case[n - 1]}" for n in links.get(account, []) if n != scheme}
     if near:
-        links_view(f"{account} есть {'в деле' if isinstance(scheme, str) else 'ещё в деле'}:", near, "graph_to", partial(open_graph, account))
+        links_view(f"{account} есть {'ещё ' * isinstance(scheme, int)}в {'деле' if len(near) == 1 else 'делах'}:", near, "graph_to", partial(open_graph, account))
     marked = account in state.marked
     with st.container(horizontal=True, vertical_alignment="center", gap="small", key="actions"):
         st.button("Снять отметку" if marked else "Отметить для проверки", key="mark", on_click=mark, args=(account,),
                   type="secondary" if marked else "primary", width=210)
         download(f"Скачать отчёт по счёту {account}", f"Отчёт по счёту {account}", key="report_account",
                  data=report.account_report(row.iloc[0], tx, accounts, cases, links, state.marked, state.source))
-        if not isinstance(scheme, str):
+        if isinstance(scheme, int):
             st.button(f"Операции и счета дела {scheme}", key="to_case", on_click=open_risks, args=(scheme,))
         if marked:
             st.markdown(f"**{account} отмечен для проверки.** Он в списке «Отмеченные» на вкладке «Риски».")
     if visible:
-        case = None if isinstance(scheme, str) else cases.transactions[scheme - 1]
-        start = D.id.index(case.split()[0] if case else scheme)
-        title = f"Дело {scheme}. {cases.case[scheme - 1]}" if case else f"След денег операции {scheme}"
-        kind = cases.case[scheme - 1] if case else ""
-        picture = scene(D, tx, accounts, start, case=case, account=account, steps=steps, title=title, story=lambda ids: story(D.df, kind, ids))
+        shown = [scheme] if isinstance(scheme, int) else scheme if isinstance(scheme, tuple) else []      # дела на графе: одно, вся группа или ни одного
+        case, kind = " ".join(cases.transactions[n - 1] for n in shown), cases.case[scheme - 1] if len(shown) == 1 else ""
+        start = min(map(D.id.index, case.split() or [scheme]))
+        title = f"Группа связанных дел: {', '.join(map(str, shown))}" if len(shown) > 1 else f"Дело {scheme}. {kind}" if case else f"След денег операции {scheme}"
+        picture = scene(D, tx, accounts, start, case=case, account=account, steps=steps, title=title,
+                        story=None if len(shown) > 1 else lambda ids: story(D.df, kind, ids))      # у группы перемотки нет: дела идут неделями
         look.frame(render(picture), height(picture), f"Граф счёта {account}. {picture['title']}. {picture['note']}")
         st.caption("Выбранный счёт в светлой рамке. Наведите мышь на счёт или ленту, чтобы увидеть причины. Граф можно двигать мышью, масштаб меняют кнопки в углу или колесо с Ctrl."
-                   + (" Белую метку на шкале времени можно вести мышью: граф покажет, где были деньги и что система знала в ту минуту." if len(picture["flows"]) > 1 else ""))
+                   + (" Белую метку на шкале времени можно вести мышью: граф покажет, "
+                      + ("где были деньги и что система знала в ту минуту." if picture["past"] else "какие переводы к той минуте уже прошли.") if len(picture["flows"]) > 1 else ""))
+        if len(shown) > 1:
+            st.caption("Дела попали в группу из-за общих счетов. Общий счёт бывает и случайным: группа подсказывает, что посмотреть вместе, но связь не доказывает.")
         if picture["rescue"]:
             st.caption("Окно спасения это оценка по переводам из файла. Остаток на счёте и снятие наличных в файле не видны, а остановить перевод может только банк.")
 

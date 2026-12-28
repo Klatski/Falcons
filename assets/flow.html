@@ -154,6 +154,7 @@ function line(points, r) {                                          // лома�
 }
 const smooth = p => p.slice(1).reduce((d, q, i) => { const a = p[i], m = (a[0] + q[0]) / 2; return d + `C${m} ${a[1]} ${m} ${q[1]} ${q}`; }, `M${p[0]}`);
 
+const taken = [];                                                   // места подписей с суммой
 for (const f of S.flows) {
   const g = el("g", {class: "flow" + (f.start ? " start" : ""), tabindex: 0, role: "img", "aria-label": `${f.k}. ${f.time}, ${f.a} перевёл ${f.b} ${f.sum}`}, flowLayer);
   const tipSize = Math.max(7, f.w * .5 + 4), end = f.path.at(-1), body = f.path.slice(0, -1).concat([[end[0] - tipSize - 1, end[1]]]);
@@ -161,7 +162,8 @@ for (const f of S.flows) {
   el("path", {d: band.getAttribute("d"), fill: "none", stroke: "transparent", "stroke-width": Math.max(18, f.w)}, g);     // попасть мышью в тонкую ленту
   const head = el("path", {class: "head", d: `M${end[0] - tipSize - 2} ${end[1] - tipSize}L${end[0] - 1} ${end[1]}L${end[0] - tipSize - 2} ${end[1] + tipSize}Z`}, g);
   const label = el("g", {class: "flow"}, labelLayer);
-  const p = f.back ? {x: f.mid, y: f.path[2][1]} : band.getPointAtLength(band.getTotalLength() * f.at);
+  const spot = at => band.getPointAtLength(band.getTotalLength() * at);
+  let p = f.back ? {x: f.mid, y: f.path[2][1]} : spot(f.at);
   const pill = el("rect", {class: "pill", rx: 8}, label);
   const top = write(label, 0, -3, "", 14, {"text-anchor": "middle", "font-weight": 500});
   const number = el("tspan", {fill: "var(--flow)"}, top); number.textContent = f.k + "\u2002";
@@ -169,7 +171,11 @@ for (const f of S.flows) {
   const time = write(label, 0, 14, f.time, 12, {"text-anchor": "middle", fill: "var(--soft)"});
   const part = f.of && write(label, 0, 30, f.of, 12, {"text-anchor": "middle", fill: "var(--soft)"});      // дальше ушла не вся сумма перевода
   const w = Math.max(...[top, time, part].map(t => t ? t.getComputedTextLength() : 0)) + 20;
-  for (const [k, v] of Object.entries({x: -w / 2, y: -20, width: w, height: part ? 58 : 42})) pill.setAttribute(k, v);
+  const h = part ? 58 : 42, cover = q => Math.max(0, ...taken.map(t =>                             // какую площадь другой подписи накроет эта
+    Math.max(0, (t.w + w) / 2 - Math.abs(t.x - q.x)) * Math.max(0, Math.min(t.y + t.h, q.y + h) - Math.max(t.y, q.y))));
+  if (!f.back && cover(p) > 400) p = [.42, .58, .36, .64, .28, .72, .2, .8].map(spot).reduce((a, q) => cover(q) < cover(a) ? q : a, p);      // сдвигаем вдоль своей ленты
+  taken.push({x: p.x, y: p.y, w, h});
+  for (const [k, v] of Object.entries({x: -w / 2, y: -20, width: w, height: h})) pill.setAttribute(k, v);
   label.setAttribute("transform", `translate(${p.x} ${p.y})`);
   flows.push({...f, g, band, head, label});
 }

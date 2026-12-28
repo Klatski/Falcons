@@ -6,6 +6,8 @@
 """
 import sys
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from itertools import combinations, product
 
 import numpy as np
@@ -87,6 +89,12 @@ def play(df, way, amount, pause, middles):
             "helped": [] if scheme else helped(df, way, amount, pause, middles)}
 
 
+def outcome(df, move):
+    """Чем кончился ход, для таблицы всех положений. То же, что verdict в play(), но без поиска, что помогло: так в несколько раз быстрее."""
+    _, tx, _, ids, scheme = send(df, *move)
+    return "обошли" if tx[tx.transaction_id.isin(ids)].risk_score.max() < 70 else "схема" if scheme else "признак"
+
+
 WORDS = {"amount": ("сумма", risk.tenge), "pause": ("пауза", lambda x: wait(x)), "middles": ("посредников", str)}
 WHY = {"amount": "Мелкие суммы: для них правила мягче, таких переводов много у обычных людей.",
        "pause": "Длинная пауза: связь ищем 12–24 часа, потом пересылку трудно отличить от обычной траты.",
@@ -110,13 +118,12 @@ if __name__ == "__main__":
         df = stage(risk.load(sys.argv[1] if len(sys.argv) > 1 else "transactions.csv"))
     except ValueError as e:
         sys.exit(f"Ошибка: {e}")
+    moves = list(product(WAYS, AMOUNTS, PAUSES, MIDDLES))
+    with ProcessPoolExecutor(4) as pool:                            # ходы не зависят друг от друга, четыре процесса быстрее одного
+        ends = dict(zip(moves, pool.map(partial(outcome, df), moves, chunksize=20)))
     for way in WAYS:
-        count, passed = Counter(), Counter()
-        for amount, pause, middles in product(AMOUNTS, PAUSES, MIDDLES):
-            _, tx, _, ids, scheme = send(df, way, amount, pause, middles)
-            top = tx[tx.transaction_id.isin(ids)].risk_score.max()
-            count["обошли" if top < 70 else "схема" if scheme else "признак"] += 1
-            passed[amount] += top < 70
+        count = Counter(end for move, end in ends.items() if move[0] == way)
+        passed = Counter(move[1] for move, end in ends.items() if move[0] == way and end == "обошли")
         every = sum(count.values())
         print(f"{way}: положений {every}, видна схема {count['схема']}, тревога без схемы {count['признак']}, обошли {count['обошли']}")
         print("  обошли по суммам: " + ", ".join(f"{risk.tenge(a)}: {passed[a]} из {every // len(AMOUNTS)}" for a in AMOUNTS))

@@ -127,6 +127,7 @@ def page(number, D, cases, operations, members, links, rescue, decision, comment
         "SHIELD": " Щит: возможно пострадавший." if len(members) <= MAX_PICTURE and any(members.role == VICTIM) else "",
         "PICTURE": picture(D, ids, info) if len(members) <= MAX_PICTURE else "<p>Счетов слишком много для рисунка, все переводы есть в таблице ниже.</p>",
         "BEST": text(best.transaction_id), "WHY": "".join(f"<li>{text(x)}</li>" for x in best.reasons.split("; ")),
+        "HONEST": " ".join(f"<b>{title}:</b> {text(x)}." for title, x in report.honest(case.case)),
         "DECISION": text(decision), "COMMENT": f"<p>{text(comment)}</p>" if comment.strip() else '<p class="blank"></p><p class="blank"></p>',
         "OPERATIONS": table(("№", "Операция", "Время", "Отправитель", "Получатель", "Сумма", "Риск", "Главная причина"), rows, (0, 5, 6), 2),
         "SPLIT": "long" if len(members) > 25 else "", "ACCOUNTS": table(("Счёт", "Риск", "Роль", "Пришло", "Ушло", "Другие дела"), people, (1, 3, 4)),
