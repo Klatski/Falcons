@@ -69,6 +69,28 @@ def scheme(steps):
     return next((k for k, x in enumerate(steps) if any(s >= HIGH and sign(why) for s, why in x["ops"].values())), None)
 
 
+def atm(D, i):
+    """Перевод i через банкомат: деньги, возможно, уже сняли."""
+    return str(D.df.channel[i]).lower() == "atm"
+
+
+def first(D, cases):
+    """Дела для блока «Проверить первыми»: деньги, возможно, ещё на последнем счёте.
+    Для этого с него после прихода ничего не ушло, а последний перевод на него был не через банкомат. Смотрим только схемы из WINDOW.
+    Возвращает [{"number", "amount", "accounts", "last"}, …], сверху большие суммы. number: место в списке дел, last: номер последнего перевода."""
+    row, found = {x: i for i, x in enumerate(D.id)}, []
+    for number, (kind, transactions) in enumerate(zip(cases.case, cases.transactions), 1):
+        if kind not in WINDOW:
+            continue
+        ids = sorted(row[x] for x in transactions.split())
+        came = {a: [i for i in ids if D.dst[i] == a] for a in route(D, ids)[0]}
+        stay = {a: way for a, way in came.items() if max(D.out.get(a, [-1])) < way[0] and not atm(D, way[-1])}
+        if stay:
+            found.append({"number": number, "amount": float(sum(D.amt[i] for way in stay.values() for i in way)),
+                          "accounts": sorted(stay), "last": max(way[-1] for way in stay.values())})
+    return sorted(found, key=lambda x: -x["amount"])
+
+
 def window(D, kind, ids, steps):
     """Окно спасения одного дела: от первой тревоги до перевода на последний счёт. None, если у схемы нет такого пути."""
     if kind not in WINDOW or not steps:
@@ -83,7 +105,7 @@ def window(D, kind, ids, steps):
         known.append((x["ops"][k][0], x["ops"][k][1].split("; ")[0]))
     return {"start": start, "closed": closed, "end": D.dst[last], "arrived": sum(D.amt[i] for i in ids if D.dst[i] in ends),
             "minutes": left(start), "sure": sure, "sure_minutes": left(sure),
-            "atm": str(D.df.channel[last]).lower() == "atm", "back": kind == "Круг",
+            "atm": atm(D, last), "back": kind == "Круг",
             "places": [([(a, m) for a, m in way if m >= 0.1 * total], total) for way, total in places], "known": known}
 
 

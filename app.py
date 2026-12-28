@@ -60,6 +60,7 @@ ACCOUNTS = {"account": "Счёт"} | RISK | {
 LEVELS = ["Все", "Высокий", "Средний", "Низкий"]
 STEPS = {0: "нет", 1: "1 шаг", 2: "2 шага"}
 MAX_LINKS = 8                                                   # больше кнопок с делами рядом не ставим
+FIRST = 3                                                       # сколько дел показываем в блоке «Проверить первыми»
 
 
 @st.cache_data(show_spinner="Считаем риск…", max_entries=5)
@@ -93,6 +94,11 @@ def story(df, kind, ids):
 @st.cache_data(show_spinner="Считаем цену минуты…", max_entries=5)
 def price(df, cases):
     return rescue.price(risk.Data(df), cases)
+
+
+@st.cache_data(show_spinner=False, max_entries=5)
+def first(df, cases):
+    return rescue.first(risk.Data(df), cases)
 
 
 @st.cache_data(show_spinner=False, max_entries=5)
@@ -338,6 +344,21 @@ def decision_view(number):
     return state[keys[0]] or dossier.DECISIONS[0], state[keys[1]]
 
 
+def first_view(D, cases):
+    """Блок «Проверить первыми» над списком дел. Сам список и номера дел он не меняет."""
+    found = first(D.df, cases[["case", "transactions"]])
+    if not found:
+        st.caption("Среди цепочек, кругов, вееров и сборов с выводом нет дел, где деньги, возможно, ещё на последнем счёте. Начните с верхней строки списка: там самый высокий риск.")
+        return
+    look.first(len(found), min(len(found), FIRST))
+    with st.container(key="first"):
+        for x in found[:FIRST]:
+            number = x["number"]
+            with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"first_{number}"):
+                look.first_case(cases.case[number - 1], x, D.df.timestamp[x["last"]])
+                st.button("Открыть", key=f"open_first_{number}", on_click=open_case, args=(number,))
+
+
 def cases_view(D, tx, accounts, cases, links):
     """Список дел, под ним выбранное дело: схема, операции и счета. Граф дела на вкладке «Граф»."""
     if cases.empty:
@@ -347,6 +368,7 @@ def cases_view(D, tx, accounts, cases, links):
     top = [operations.risk_score[ids.split()].idxmax() for ids in cases.transactions]     # самая рискованная операция дела
     cases = cases.assign(number=range(1, len(cases) + 1), level=cases.risk_score.map(risk.level),
                          reason=[text.split("; ")[0] for text in operations.reasons[top]], picture=[look.picture(x) for x in cases.sign], open="Открыть")
+    first_view(D, cases)
     st.caption("Дело это одна схема. Нажмите на строку, чтобы открыть дело.")
     state = st.session_state
     case = pick(cases, CASES | {"open": st.column_config.ButtonColumn("", width=90, type="tertiary", key="open_row", on_click=open_row)}, "cases", height=400)
