@@ -78,6 +78,9 @@
 /* ---------- выбранное дело под списком: пока его нет, на этом месте видно, что откроется ---------- */
 /* в таблицах, где выбирают строку, курсор показывает, что на неё можно нажать */
 [class*="st-key-pick_"] canvas[style*="default"] {cursor: pointer !important}
+/* роли в списке «Счета»: на узком экране длинное название переносится, а не обрезается */
+[class*="st-key-role_"] button {height: auto; min-height: 30px}
+[class*="st-key-role_"] button p {white-space: normal}
 .st-key-chosen {scroll-margin: 24px; padding-top: 12px}
 .st-key-reveal, .in-cases #portal {display: none}
 .empty {padding: 20px 24px; border: 1px dashed rgba(238,239,241,.2); border-radius: 14px}

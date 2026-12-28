@@ -289,7 +289,7 @@ def live_view(df):
     if len(df) * (len(df) + 1) / 2 > rescue.LIVE_BUDGET:        # большой файл считался бы слишком долго
         return
     place = st.empty()
-    if not state.get(key) and place.button("Сколько быстрых тревог окажутся лишними?", key="live", type="tertiary", help="Проверим каждый перевод так, будто следующих ещё не было. Для демо-файла это занимает до минуты."):
+    if not state.get(key) and place.button("Сколько быстрых тревог окажутся лишними?", key="live", type="tertiary", help="Проверим каждый перевод так, будто следующих ещё не было. Для демо-файла это занимает от одной до трёх минут, зависит от компьютера."):
         bar = place.progress(0.0, "Проверяем переводы по одному…")
         state[key] = live(df, lambda x: bar.progress(x, "Проверяем переводы по одному…"))
     if state.get(key):
@@ -305,14 +305,25 @@ def no_time(df):
                    "поэтому ночь, паузы и серии переводов посчитаны неверно и лишних тревог будет больше. Лучше загрузить файл, где время указано.")
 
 
-def accounts_view(table, key, scheme=None):
-    """Счета с причинами и кнопка, которая открывает выбранный счёт на графе."""
+def accounts_view(table, key, scheme=None, by_role=False):
+    """Счета с причинами и кнопка, которая открывает выбранный счёт на графе. by_role: над таблицей можно выбрать роль."""
     st.caption(ACCOUNTS_NOTE)
+    if by_role:
+        table, n = role_view(table)
+        key = f"{key}_{n}"                                      # у каждой роли своя таблица: выбранная строка хранится по номеру и в другой роли указала бы на чужой счёт
     place = st.container()                                      # кнопка стоит над таблицей, а счёт узнаём из таблицы
     row = pick(table, ACCOUNTS, key)
     place.button("Выберите счёт в таблице, чтобы открыть его на графе" if row is None else f"Открыть {row.account} на графе",
                  key=f"open_{key}", type="primary", disabled=row is None, on_click=open_graph,
                  args=(None if row is None else row.account, scheme))
+
+
+def role_view(accounts):
+    """Выбор роли над списком счетов. Роли и сколько в них счетов берём из файла, первыми идут роли самых рискованных. Возвращает (счета этой роли, номер роли), 0 значит все."""
+    roles = {"Все": len(accounts)} | accounts.role.value_counts(sort=False).to_dict()
+    chosen = st.pills("Показать роль", list(roles), default="Все", key=f"role_{st.session_state.file_no}",
+                      format_func=lambda x: f"{x[:1].upper()}{x[1:]} ({roles[x]})") or "Все"
+    return (accounts if chosen == "Все" else accounts[accounts.role == chosen]), list(roles).index(chosen)
 
 
 def links_view(text, found, key, on_click):
@@ -451,8 +462,8 @@ def risks_tab(D, tx, accounts, cases, links):
     left, right = st.columns([1, 1], gap="large") if minute else (st.container(), None)
     with left:
         look.share(tx)
-    if minute:
-        with right:
+    if minute:                                                  # свёрнуто в одну строку с главным числом, чтобы список дел был виден сразу
+        with right, st.expander(look.minute_title(minute), key=f"minute_{st.session_state.file_no}"):
             look.minute(minute)
             live_view(tx[risk.COLUMNS])
     st.space("small")
@@ -464,7 +475,7 @@ def risks_tab(D, tx, accounts, cases, links):
     with by_operation:
         operations_view(tx, cases)
     with by_account:
-        accounts_view(accounts, "accounts")
+        accounts_view(accounts, "accounts", by_role=True)
     with by_mark:
         marked_view(accounts)
 

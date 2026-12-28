@@ -254,11 +254,22 @@ def trick(x, move):
     st.html(f'<div class="trick" role="status" style="--mark:{color}"><h2>{title}</h2><p class="move">{escape(solid(move))}</p><p>{escape(solid(text))}</p>{parts}</div>')
 
 
+def after(minutes):
+    """45 мин, 1 ч, 1 ч 30 мин."""
+    return risk.duration(minutes / 60).replace(" 0 мин", "")
+
+
+def minute_title(price):
+    """Строка, которую видно, пока «Цена минуты» свёрнута: самый поздний срок, когда больше половины денег ещё в пути."""
+    late = [(m, s) for m, s in price["marks"] if s > 0.5]
+    return "**Цена минуты:** " + (f"через {after(late[-1][0])} после первой тревоги {late[-1][1]:.0%} денег ещё в пути" if late else "сколько денег ещё в пути после первой тревоги")
+
+
 def minute(price):
     """Цена минуты: сколько денег ещё не дошло до последнего счёта через N минут после первой тревоги. Считает rescue.price()."""
-    rows = "".join(f'<div><dt>{escape(risk.duration(m / 60).replace(" 0 мин", ""))}</dt><dd><span aria-hidden="true"><i style="width:{s:.1%}"></i></span><b>{s:.0%}</b></dd></div>' for m, s in price["marks"])
+    rows = "".join(f'<div><dt>{escape(after(m))}</dt><dd><span aria-hidden="true"><i style="width:{s:.1%}"></i></span><b>{s:.0%}</b></dd></div>' for m, s in price["marks"])
     some = f"Посчитано для {price['cases']} дел из {price['all']}, для остальных файл слишком большой. " if price["cases"] < price["all"] else ""
-    st.html(f'<div class="minute"><h3>Цена минуты</h3><p>В {risk.plural(price["cases"], "деле", "делах", "делах")} через посредников прошло {escape(solid(risk.tenge(price["total"])))}. '
+    st.html(f'<div class="minute"><p>В {risk.plural(price["cases"], "деле", "делах", "делах")} через посредников прошло {escape(solid(risk.tenge(price["total"])))}. '
             f'Сколько из них ещё не дошло до последнего счёта через это время после первой тревоги:</p><dl>{rows}</dl><p class="note">{some}Тревогу считаем только по переводам, которые к той минуте уже прошли. Первая тревога бывает только о крупной сумме, схему видно позже. Дела, которые система не нашла, сюда не входят.</p></div>')
 
 
