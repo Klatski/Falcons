@@ -2,7 +2,8 @@
 
 Запуск:  python check.py transactions.csv
 1) в копии файла вставляются придуманные схемы и честные ситуации, похожие на них;
-2) время операций перемешивается: всё, что найдено после этого по схемам, случайно.
+2) в другие копии вставляются честные ситуации, на которых система ошибается чаще всего: их видно отдельной таблицей;
+3) время операций перемешивается: всё, что найдено после этого по схемам, случайно.
 Ограничение: схемы придумали мы сами, точность на реальном мошенничестве это не доказывает.
 """
 import sys
@@ -97,18 +98,61 @@ def inject(df, seed):
     return pd.concat([df.assign(kind="файл", name="файл"), extra], ignore_index=True)
 
 
-def main(path):
-    df = risk.load(path)
+def mistakes(df, seed):
+    """Копия файла с четырьмя честными ситуациями, которые система принимает за мошенничество. Это её известные слабые места.
+    Они лежат в отдельных копиях, чтобы не менять результаты inject()."""
+    r, rows, D = np.random.default_rng(seed), [], risk.Data(df)
+    people = sorted(set(df.sender_account))
+    start, days = df.timestamp.min().normalize(), max(3, (df.timestamp.max() - df.timestamp.min()).days - 3)
+    hours = lambda h: pd.Timedelta(hours=float(h))
+    daytime = lambda: start + pd.Timedelta(days=int(r.integers(0, days))) + hours(r.uniform(9, 20))
+    pick = lambda n, but=(): [str(x) for x in r.choice([p for p in people if p not in but], n, replace=False)]
+    home = df.groupby("sender_account").city.agg(lambda x: x.mode().iloc[0])    # переводим из обычного города, чтобы не вышел «невозможный переезд»
+    usual = [a for a in people if len(D.out[a]) >= 5 and not set(D.out[a]) & D.payout] or people    # счета с историей, но не зарплатные
+    small = [a for a in usual if np.median(D.amt[D.out[a]]) <= D.median] or usual
+
+    def add(name, t, a, b, amount):
+        rows.append((f"Y{len(rows):05d}", t, a, b, float(amount), "mobile", home[a], 300, HONEST, name))
+
+    a = str(r.choice(small))
+    add("купил машину у человека", daytime(), a, pick(1, {a})[0], 3_000_000)
+
+    b, seller, *friends = pick(8); t = daytime()
+    for a in friends:
+        add("6 друзей скинулись продавцу", t + hours(r.uniform(0, 1)), a, b, 10_000)
+    add("6 друзей скинулись продавцу", t + hours(3), b, seller, 60_000)
+
+    a, b = pick(2); t = daytime()
+    add("получил и отправил родственнику", t, a, b, 50_000)
+    add("получил и отправил родственнику", t + hours(2 / 3), b, pick(1, {a, b} | {D.dst[i] for i in D.out[b]})[0], 50_000)    # раньше ему не переводил
+
+    a = str(r.choice(usual)); t = daytime()
+    for b in pick(12, {a}):
+        add("выплаты 12 сотрудникам", t + hours(r.uniform(0, .75)), a, b, 200_000)
+
+    extra = pd.DataFrame(rows, columns=risk.COLUMNS + ["kind", "name"])
+    return pd.concat([df.assign(kind="файл", name="файл"), extra], ignore_index=True)
+
+
+def show(df, make):
+    """Вставить ситуации в копии файла и напечатать, у какой доли операций вышло 70+."""
     parts = []
     for seed in range(COPIES):
-        x = inject(df, seed)
+        x = make(df, seed)
         tx, _, _ = risk.analyze(x[risk.COLUMNS])
         parts.append(x[["transaction_id", "kind", "name"]].merge(tx[["transaction_id", "risk_score"]], on="transaction_id"))
     x = pd.concat(parts); x["high"] = x.risk_score >= 70
     table = x[x.kind != "файл"].groupby(["kind", "name"]).high.agg(["size", "sum", "mean"])
-    print(f"Вставки в {COPIES} копий файла: доля операций с оценкой 70+ (для схем нужно больше, для честных меньше)")
     for (kind, name), v in table.iterrows():
         print(f"  {kind:7s} {name:32s} {int(v['sum']):5d} из {int(v['size']):5d}  {v['mean']:.0%}")
+
+
+def main(path):
+    df = risk.load(path)
+    print(f"Вставки в {COPIES} копий файла: доля операций с оценкой 70+ (для схем нужно больше, для честных меньше)")
+    show(df, inject)
+    print(f"Где система ошибается чаще всего, ещё {COPIES} копий: эти люди ни в чём не виноваты, а тревога есть")
+    show(df, mistakes)
 
     timed = "круг|цепочка|веер|перевели на|отправител|транзит|на .* разн|чуть ниже .* одному"
     count = lambda tx: int(tx[tx.risk_score >= 70].reasons.str.contains(timed).sum())

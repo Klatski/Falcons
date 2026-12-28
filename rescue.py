@@ -77,7 +77,8 @@ def atm(D, i):
 def first(D, cases):
     """Дела для блока «Проверить первыми»: деньги, возможно, ещё на последнем счёте.
     Для этого с него после прихода ничего не ушло, а последний перевод на него был не через банкомат. Смотрим только схемы из WINDOW.
-    Возвращает [{"number", "amount", "accounts", "last"}, …], сверху большие суммы. number: место в списке дел, last: номер последнего перевода."""
+    Возвращает [{"number", "amount", "accounts", "last", "ago"}, …]. number: место в списке дел, last: номер последнего перевода,
+    ago: сколько часов прошло от него до конца файла. Сверху свежие: посредники держат деньги недолго. В пределах одних суток сверху большие суммы."""
     row, found = {x: i for i, x in enumerate(D.id)}, []
     for number, (kind, transactions) in enumerate(zip(cases.case, cases.transactions), 1):
         if kind not in WINDOW:
@@ -86,9 +87,10 @@ def first(D, cases):
         came = {a: [i for i in ids if D.dst[i] == a] for a in route(D, ids)[0]}
         stay = {a: way for a, way in came.items() if max(D.out.get(a, [-1])) < way[0] and not atm(D, way[-1])}
         if stay:
+            last = max(way[-1] for way in stay.values())
             found.append({"number": number, "amount": float(sum(D.amt[i] for way in stay.values() for i in way)),
-                          "accounts": sorted(stay), "last": max(way[-1] for way in stay.values())})
-    return sorted(found, key=lambda x: -x["amount"])
+                          "accounts": sorted(stay), "last": last, "ago": float(D.t[-1] - D.t[last])})
+    return sorted(found, key=lambda x: (x["ago"] // 24, -x["amount"]))
 
 
 def window(D, kind, ids, steps):

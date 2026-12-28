@@ -275,16 +275,27 @@ def minute(price):
 
 def first(found, shown):
     """Заголовок блока «Проверить первыми». found: сколько дел подошло, shown: сколько из них показываем."""
-    more = f"Подходят {risk.plural(found, 'дело', 'дела', 'дел')}, здесь {shown} с самой большой суммой. " if found > shown else ""
+    order = "Сначала свежие, считая от конца файла. " if found > 1 else "Время считаем до конца файла. "
+    more = f"Показаны {shown} из {found}. " if found > shown else ""
     st.html(f'<div class="minute"><h3>Проверить первыми</h3><p>Деньги дошли до последнего счёта не через банкомат и дальше по файлу не ушли. '
-            f"{more}Остатков на счетах в файле нет, поэтому «до» и «возможно».</p></div>")
+            f"{order}{more}Остатков в файле нет, поэтому «до» и «возможно».</p></div>")
+
+
+def passed(hours):
+    """Сколько времени прошло: «прошло 40 мин», «прошло 7 ч», «прошёл 1 день», «прошло 5 дней». Часы и дни только полные."""
+    if hours < 1:
+        return f"прошло {int(hours * 60)} мин"
+    if hours < 24:
+        return f"прошло {int(hours)} ч"
+    days = int(hours // 24)
+    return f"{'прошёл' if days % 10 == 1 and days % 100 != 11 else 'прошло'} {risk.plural(days, 'день', 'дня', 'дней')}"
 
 
 def first_case(case, x, time):
     """Почему это дело проверить первым. x: строка из rescue.first(), time: когда пришёл последний перевод."""
     where = f"на счёте {x['accounts'][0]}" if len(x["accounts"]) == 1 else f"на счетах {' и '.join(x['accounts'])}" if len(x["accounts"]) == 2 else f"на {len(x['accounts'])} счетах"
     st.html(f'<div class="first"><h4>Дело {x["number"]}. {escape(case)}</h4><p><b>До {escape(solid(risk.tenge(x["amount"])))}</b>, возможно, ещё {escape(where)}</p>'
-            f'<p class="note">С {time:%d.%m, %H:%M} дальше по файлу не ушли</p></div>')
+            f'<p class="note">Пришли {time:%d.%m, %H:%M}, {passed(x["ago"])}</p></div>')
 
 
 def live(x):
