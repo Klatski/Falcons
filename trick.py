@@ -105,6 +105,7 @@ def wait(hours):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="replace")                        # в Windows-1251 нет знака ₸: вывод в файл иначе падает
     try:
         df = stage(risk.load(sys.argv[1] if len(sys.argv) > 1 else "transactions.csv"))
     except ValueError as e:
