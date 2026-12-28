@@ -1,13 +1,17 @@
 """Сравнение с простыми правилами: шесть примеров из условия кейса, каждый в самом простом виде.
 
 Запуск:  python baseline.py transactions.csv
-Показывает, сколько операций отметили бы простые правила и сколько из них оставляет risk.py.
+1) сколько операций демо-файла отметили бы простые правила и сколько из них оставляет risk.py;
+2) то же на копиях файла с придуманными случаями из check.py: кто больше ловит и кто чаще тревожит честных.
+Ограничение: случаи придумали мы сами, точность на реальном мошенничестве это не доказывает.
 """
 import sys
 from collections import defaultdict
 
 import numpy as np
+import pandas as pd
 
+import check
 import risk
 
 
@@ -41,7 +45,22 @@ def simple_rules(D):
     return found
 
 
+def versus(df, copies=check.COPIES):
+    """Доля вставленных операций с тревогой: простые правила и risk.py на одних и тех же копиях файла."""
+    parts = []
+    for make in (check.inject, check.mistakes, check.small):
+        for seed in range(copies):
+            x = make(df, seed)
+            D, tx = risk.Data(x[risk.COLUMNS]), risk.analyze(x[risk.COLUMNS])[0]
+            simple = {D.id[i] for ids in simple_rules(D).values() for i in ids}
+            ours = set(tx.transaction_id[tx.risk_score >= 70])
+            x = x[x.kind != "файл"]
+            parts.append(pd.DataFrame({"kind": x.kind, "name": x["name"], "simple": x.transaction_id.isin(simple), "ours": x.transaction_id.isin(ours)}))
+    return pd.concat(parts).groupby(["kind", "name"])[["simple", "ours"]].mean()
+
+
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="replace")                        # консоль с другой кодировкой не должна ронять вывод
     try:
         df = risk.load(sys.argv[1] if len(sys.argv) > 1 else "transactions.csv")
     except ValueError as e:
@@ -58,3 +77,7 @@ if __name__ == "__main__":
     print(f"\nПростые правила вместе: {len(simple)}. Наша система: {len(ours)}, общих {len(simple & ours)}")
     print(f"Сняли тревогу: {len(extra)} (зарплата {len(wage)}, магазины {len(shop)}, прочее {len(extra - wage - shop)})")
     print("Нашли только мы:", ", ".join(D.id[i] for i in sorted(ours - simple)))
+    print(f"\nПридуманные случаи в копиях файла, по {check.COPIES} на набор: доля операций с тревогой (для схем нужно больше, для честных меньше)")
+    print(f"  {'':40s} простые правила  наша система")
+    for (kind, name), v in versus(df).iterrows():
+        print(f"  {kind:7s} {name:32s} {v.simple:15.0%} {v.ours:13.0%}")
