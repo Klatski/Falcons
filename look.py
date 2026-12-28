@@ -10,6 +10,7 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
+import honest
 import risk
 from graph import COLORS, FOLDER, VICTIM, page
 
@@ -228,15 +229,15 @@ def heading(level):
     return {"высокий": "Почему тревога", "средний": "Почему средний риск"}.get(level, "Почему не тревога")
 
 
-def honest(parts):
-    """Как это могло быть честно и что спросить у клиента. parts: надписи из report.honest(). Возвращает кусок страницы."""
-    return f'<p class="honest">{" ".join(f"<b>{title}:</b> {escape(text)}." for title, text in parts)}</p>' if parts else ""
+def version(parts):
+    """Честная версия дела или одной тревоги: рассказ, доводы за и против, вопросы. parts: из honest.every() или honest.alone(). Возвращает кусок страницы."""
+    return honest.html(parts, lambda x: escape(solid(x))) if parts else ""
 
 
 def why(row, parts=()):
-    """Объяснение одной операции: оценка и причины, у спокойной тоже. parts: честное объяснение для схемы, в которую она входит."""
+    """Объяснение одной операции: оценка и причины, у спокойной тоже. parts: честная версия дела, в которое она входит."""
     st.html(f'<div class="empty why"><h2>{heading(row.level)}: <span translate="no">{escape(row.transaction_id)}</span>, <b style="color:{COLORS[row.level]}">риск {row.risk_score}</b></h2>'
-            f'<ul>{"".join(f"<li>{escape(solid(x))}</li>" for x in row.reasons.split("; "))}</ul>{honest(parts)}</div>')
+            f'<ul>{"".join(f"<li>{escape(solid(x))}</li>" for x in row.reasons.split("; "))}</ul>{version(parts)}</div>')
 
 
 def section(title, text):

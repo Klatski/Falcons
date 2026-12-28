@@ -4,10 +4,12 @@
 Кнопка в app.py открывает окно печати браузера, там можно выбрать «Сохранить как PDF». Новые библиотеки для этого не нужны.
 Номера счетов и имя файла приходят из чужого файла, поэтому весь текст экранируем.
 """
+import re
 from collections import Counter, defaultdict
 from datetime import datetime
 from html import escape
 
+import honest
 import report
 import risk
 from graph import FOLDER, SHIELD, VICTIM, columns, wrap
@@ -19,7 +21,7 @@ MAX_PICTURE = 40                                                # больше �
 
 def text(x):
     """Текст для страницы: экранирован, сумма не рвётся между строчками."""
-    return escape(str(x).replace(" ₸", "\u00a0₸"))
+    return escape(re.sub(r"(?<=\d) (?=[\d₸])", "\u00a0", str(x)))
 
 
 def short(x, room):
@@ -127,7 +129,7 @@ def page(number, D, cases, operations, members, links, bonds, rescue, decision, 
         "SHIELD": " Щит: возможно пострадавший." if len(members) <= MAX_PICTURE and any(members.role == VICTIM) else "",
         "PICTURE": picture(D, ids, info) if len(members) <= MAX_PICTURE else "<p>Счетов слишком много для рисунка, все переводы есть в таблице ниже.</p>",
         "BEST": text(best.transaction_id), "WHY": "".join(f"<li>{text(x)}</li>" for x in best.reasons.split("; ")),
-        "HONEST": " ".join(f"<b>{title}:</b> {text(x)}." for title, x in report.honest(case.case)),
+        "HONEST": honest.html(case.honest, text),
         "DECISION": text(decision), "COMMENT": f"<p>{text(comment)}</p>" if comment.strip() else '<p class="blank"></p><p class="blank"></p>',
         "OPERATIONS": table(("№", "Операция", "Время", "Отправитель", "Получатель", "Сумма", "Риск", "Главная причина"), rows, (0, 5, 6), 2),
         "SPLIT": "long" if len(members) > 25 else "", "ACCOUNTS": table(("Счёт", "Риск", "Роль", "Пришло", "Ушло", "Другие дела"), people, (1, 3, 4)),

@@ -13,6 +13,7 @@ import streamlit as st
 
 import calm
 import dossier
+import honest
 import look
 import report
 import rescue
@@ -66,13 +67,14 @@ FIRST = 3                                                       # сколько
 
 @st.cache_data(show_spinner="Считаем риск…", max_entries=5)
 def analyze(df):
-    """Один расчёт на файл: щелчки по таблицам его не повторяют. К результату risk.analyze() добавлены только номера дел у счетов, след денег между делами, рисунки схем у дел и слова «почему не тревога» у низкого риска."""
+    """Один расчёт на файл: щелчки по таблицам его не повторяют. К результату risk.analyze() добавлены только номера дел у счетов, след денег между делами, рисунки схем и честные версии у дел и слова «почему не тревога» у низкого риска."""
     tx, accounts, cases = risk.analyze(df)
     tx["reasons"], accounts["reasons"] = calm.explain(risk.Data(df), tx, accounts)
     links = report.account_cases(tx, accounts, cases)
     accounts["cases"] = [", ".join(f"№{n}" for n in links.get(a, [])) for a in accounts.account]
     money, row = SimpleNamespace(src=tx.sender_account.tolist(), dst=tx.receiver_account.tolist(), amt=tx.amount.tolist()), {x: i for i, x in enumerate(tx.transaction_id)}
     levels = dict(zip(accounts.account, accounts.level))
+    cases["honest"] = honest.every(risk.Data(df), cases)
     cases["sign"] = [sign(money, [row[x] for x in ids.split()], levels) for ids in cases.transactions]
     return tx, accounts, cases, links, report.bonds(tx, accounts, cases)
 
@@ -410,7 +412,7 @@ def cases_view(D, tx, accounts, cases, links, bonds):
             download(f"Скачать отчёт по делу {number}", f"Отчёт по делу {number}", key="report_case",
                      data=report.case_report(number, cases, inside, members, links, bonds, state.marked, state.source))
             place = st.container(width="content")               # досье собираем после решения аналитика, оно ниже
-        st.html(look.honest(report.honest(case.case)))          # другая версия стоит рядом с решением: человек видит её до того, как выберет
+        st.html(look.version(case.honest))                      # другая версия стоит рядом с решением: человек видит её до того, как выберет
         choice, comment = decision_view(number)
         ids = [D.id.index(x) for x in inside.transaction_id]
         saved = story(D.df, case.case, ids)[1]
@@ -441,7 +443,7 @@ def cases_view(D, tx, accounts, cases, links, bonds):
     accounts_view(members, f"case_{number}", number)
 
 
-def operations_view(tx, cases):
+def operations_view(D, tx, cases):
     """Все операции. От выбранной можно перейти к отправителю или получателю на графе."""
     high, middle = sum(tx.level == "высокий"), sum(tx.level == "средний")
     st.caption(f"Высокий риск: {high}, средний: {middle}. При равном риске выше та операция, где сумма больше.")
@@ -455,7 +457,7 @@ def operations_view(tx, cases):
             look.empty("Выберите операцию в списке", "Здесь появится объяснение: почему это тревога или почему нет.")
         else:
             case = next((n for n, ids in enumerate(cases.transactions, 1) if row.transaction_id in ids.split()), None)
-            look.why(row, report.honest(cases.case[case - 1] if case else row.reasons) if row.level == "высокий" else ())
+            look.why(row, () if row.level != "высокий" else cases.honest[case - 1] if case else honest.alone(D, D.id.index(row.transaction_id), row.reasons))
     for place, side, name in ((left, "sender_account", "отправителя"), (right, "receiver_account", "получателя")):
         if row is None:
             place.button(f"Выберите операцию, чтобы открыть {name} на графе", key=f"open_{side}", disabled=True)
@@ -496,7 +498,7 @@ def risks_tab(D, tx, accounts, cases, links, bonds):
     with by_case:
         cases_view(D, tx, accounts, cases, links, bonds)
     with by_operation:
-        operations_view(tx, cases)
+        operations_view(D, tx, cases)
     with by_account:
         accounts_view(accounts, "accounts", by_role=True)
     with by_mark:

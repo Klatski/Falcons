@@ -41,7 +41,8 @@ svg.tight .sum {font-size: 9px}
 svg .no {fill: #33658f}
 svg .no2 {font-weight: 400}
 ul {margin: 0; padding-left: 17px}
-.honest {margin-top: 6px}
+.sides {display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; margin: 4px 0}
+.honest h4 {font-size: 11px; line-height: 15px; font-weight: 600; margin: 0 0 2px; color: #4b5563}
 .honest b {font-weight: 600}
 table {width: 100%; border-collapse: collapse; font-size: 11px; line-height: 15px}
 thead {display: table-header-group}
@@ -64,7 +65,8 @@ td {border-bottom: 1px solid #dde2e8; padding: 4px 6px 4px 0; vertical-align: to
 <dl>%%FACTS%%</dl>
 <section><h2>Ход денег</h2>%%PICTURE%%<p class="small">Цифра у суммы: порядок перевода. Число в карточке счёта: оценка риска.%%SHIELD%%</p></section>
 %%RESCUE%%
-<section><h2>Почему это стоит проверить</h2><p class="small">Причины самой рискованной операции дела, %%BEST%%:</p><ul>%%WHY%%</ul><p class="honest">%%HONEST%%</p></section>
+<section><h2>Почему это стоит проверить</h2><p class="small">Причины самой рискованной операции дела, %%BEST%%:</p><ul>%%WHY%%</ul></section>
+<section><h2>Честная версия</h2>%%HONEST%%<p class="small">Версия это предположение, доводы взяты из файла. На оценку риска она не влияет.</p></section>
 <section class="decision"><h2>Решение аналитика</h2><b>%%DECISION%%</b>%%COMMENT%%<div class="sign"><span>Имя и подпись</span><span>Дата</span></div></section>
 <section class="long"><h2>Операции по порядку времени</h2>%%OPERATIONS%%</section>
 <section class="%%SPLIT%%"><h2>Счета дела</h2>%%ACCOUNTS%%<p class="small">%%NEAR%%.</p></section>
