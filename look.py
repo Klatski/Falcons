@@ -185,6 +185,11 @@ def top(title, text, tag="h1", sign=None):
     st.html(f'<div class="top{" with-sign" if sign else ""}">{image}<div><{tag}>{escape(title)}</{tag}><p>{escape(solid(text))}</p></div></div>')
 
 
+def starred(name):
+    """Название схемы. У своих признаков команды к нему добавлен знак ★."""
+    return f"{name} ★" if name in OWN else name
+
+
 def print_button(label, html):
     """Кнопка, которая сразу открывает печать готовой страницы."""
     PRINT(key="print", data={"label": label, "html": html}, width="content")

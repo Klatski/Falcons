@@ -81,6 +81,10 @@ footer i {width: 9px; height: 9px; border-radius: 3px; flex: none}
 #tip.on {opacity: 1}
 #tip b {display: block; font-weight: 500; font-size: 14px; color: var(--ink); margin-bottom: 4px}
 #tip ul {margin: 6px 0 0; padding: 0 0 0 16px}
+/* узкое окно: подписи над графом занимали почти всю высоту, а сам граф сжимался в полоску */
+@media (max-width: 960px) {#rescue dd:not(.big) {display: none} #rescue dd.big {font-size: 17px; line-height: 23px} #rescue {min-height: 0; margin-top: 10px; padding-top: 10px}
+  header {padding-top: 16px} footer {gap: 4px 16px; padding-bottom: 12px}
+  html {overflow-y: auto} body {height: auto; min-height: 100%} #stage {flex: 1 0 100px; min-height: 100px}}
 @media (max-width: 640px) {header {padding: 16px 16px 0} footer {padding: 0 16px 14px; gap: 4px 16px} .tools {gap: 4px} button {font-size: 13px} button:not(.icon) {padding: 0 8px} #play {min-width: 160px}
   #rescue, #rescue.four {grid-template-columns: 1fr; margin: 12px 16px 0; gap: 2px; min-height: 90px}
   #rescue div {display: grid; grid-template-columns: 112px 1fr; gap: 12px; align-items: baseline}

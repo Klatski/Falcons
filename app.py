@@ -42,7 +42,7 @@ REASONS = {"reasons": st.column_config.TextColumn("Причины", width=460)}
 RISKY_OPERATIONS = RISK | {c: OPERATIONS[c] for c in ("transaction_id", "timestamp", "sender_account", "receiver_account", "amount")} | REASONS
 CASES = {"number": st.column_config.NumberColumn("Дело", width=52)} | RISK | {
     "picture": st.column_config.ImageColumn("Ход денег", width=130, help="Точка это счёт, цвет точки его риск. Линия это перевод: чем толще, тем больше сумма. Деньги идут слева направо."),
-    "case": "Схема",
+    "scheme": st.column_config.TextColumn("Схема", help="★ это свой признак: в примерах кейса его нет, его добавили мы."),
     "transfers": "Операций",
     "accounts": "Счетов",
     "amount": st.column_config.NumberColumn("Сумма, ₸", format="localized", help="Цепочка, круг, веер, сбор и вывод: "
@@ -358,7 +358,7 @@ def decision_view(number):
     keys = [f"{x}_{state.file_no}_{number}" for x in ("choice", "comment")]
     for key, value in zip(keys, (choice or dossier.DECISIONS[0], comment or "")):
         state.setdefault(key, value)
-    left, right = st.columns([3, 2], vertical_alignment="bottom")
+    left, right = st.container(key="decision").columns([3, 2], vertical_alignment="bottom")
     left.segmented_control("Решение аналитика для досье", dossier.DECISIONS, key=keys[0], on_change=decide, args=(number, keys))
     right.text_input("Комментарий для досье", key=keys[1], max_chars=300, placeholder="Например: спросить, знает ли клиент получателя", on_change=decide, args=(number, keys))
     return state[keys[0]] or dossier.DECISIONS[0], state[keys[1]]
@@ -389,7 +389,7 @@ def cases_view(D, tx, accounts, cases, links, bonds):
     operations = tx.set_index("transaction_id", drop=False)
     top = [operations.risk_score[ids.split()].idxmax() for ids in cases.transactions]     # самая рискованная операция дела
     cases = cases.assign(number=range(1, len(cases) + 1), level=cases.risk_score.map(risk.level),
-                         reason=[text.split("; ")[0] for text in operations.reasons[top]], picture=[look.picture(x) for x in cases.sign], open="Открыть")
+                         reason=[text.split("; ")[0] for text in operations.reasons[top]], picture=[look.picture(x) for x in cases.sign], scheme=[look.starred(x) for x in cases.case], open="Открыть")
     first_view(D, cases)
     st.caption("Дело это одна схема. Нажмите на строку, чтобы открыть дело." + (
         f" Ещё у {risk.plural(alone, 'операции', 'операций', 'операций')} высокий риск без схемы, они на вкладке «Операции»." if alone else ""))
@@ -401,7 +401,8 @@ def cases_view(D, tx, accounts, cases, links, bonds):
             look.empty("Выберите дело в списке", "Здесь откроются его операции по порядку времени, счета с причинами и отчёт. Отсюда же можно перейти к графу дела.")
             return
         number = int(case.number)
-        look.top(f"Дело {number}. {case.case}", report.SCHEMES.get(case.case, ""), "h2", case.sign)
+        ours = " ★ Это свой признак: в примерах кейса его нет, его добавили мы." if case.case in look.OWN else ""
+        look.top(f"Дело {number}. {case.scheme}", report.SCHEMES.get(case.case, "") + ours, "h2", case.sign)
         facts = (("Риск", int(case.risk_score)), ("Сумма", risk.tenge(case.amount)), ("Операций", int(case.transfers)), ("Счетов", int(case.accounts)), ("Длилось", case.duration))
         for place, (name, value) in zip(st.columns([2, 3, 2, 2, 3]), facts):
             place.metric(name, value, help=CASES["amount"]["help"] if name == "Сумма" else None)
