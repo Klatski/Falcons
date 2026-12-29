@@ -10,7 +10,7 @@
 :root {--bg: #141619; --card: #22262b; --line: rgba(238,239,241,.12); --ink: #eeeff1; --soft: #b4b9c1; --mute: #a0a5ae;
   --flow: #7fb6e6; --high: #ff7d6b; --mid: #f0b850; --low: #a0a5ae; --ease: cubic-bezier(.22,1,.36,1)}
 * {box-sizing: border-box}
-html, body {margin: 0; height: 100%; background: var(--bg); overflow: hidden; overscroll-behavior: contain}
+html, body {margin: 0; height: 100%; background: var(--bg); overflow: hidden; overscroll-behavior: contain auto}   /* вбок не отдаём, иначе браузер листает историю. Вверх и вниз листается страница вокруг */
 body {font: 14px/20px "Golos Text", "Segoe UI", sans-serif; color: var(--ink); font-variant-numeric: tabular-nums; display: flex; flex-direction: column;
   border: 1px solid var(--line); border-radius: 14px}
 header {display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; padding: 20px 20px 0 24px}
@@ -89,7 +89,7 @@ footer i {width: 9px; height: 9px; border-radius: 3px; flex: none}
   #rescue, #rescue.four {grid-template-columns: 1fr; margin: 12px 16px 0; gap: 2px; min-height: 90px}
   #rescue div {display: grid; grid-template-columns: 112px 1fr; gap: 12px; align-items: baseline}
   #rescue dd:not(.big) {display: none} #rescue dd.big {font-size: 15px; line-height: 22px}
-  html {overflow-y: auto} body {height: auto; min-height: 100%} #stage {flex: 1 0 300px; min-height: 300px}}
+  body {min-height: 0} #stage {flex: 1 0 var(--room, 300px); min-height: 0}}
 @media (prefers-reduced-motion: reduce) {* {transition: none !important}}
 </style>
 </head>
@@ -313,6 +313,15 @@ stage.addEventListener("pointermove", e => { if (drag) { x = e.clientX - drag[0]
 for (const n of ["pointerup", "pointercancel"]) stage.addEventListener(n, () => { drag = null; stage.classList.remove("drag"); });
 new ResizeObserver(() => { hold(); whole(.66); }).observe(stage);
 
+// ---------- телефон: блок вырастает под всё содержимое, внутри него прокрутки нет, и свайп листает страницу ----------
+document.documentElement.style.setProperty("--room", `${Math.round(Math.max(150, Math.min(380, bh * .66 + 40)))}px`);
+const phone = matchMedia("(max-width: 640px)");
+let outer = null;
+try { outer = window.frameElement; } catch {}                      // граф открыт отдельным файлом или рамка чужая: остаётся обычная прокрутка
+const grow = () => { if (outer) outer.style.height = phone.matches ? `${Math.ceil(document.body.getBoundingClientRect().height)}px` : ""; };      // обёртка растёт следом, правило в style.css
+new ResizeObserver(grow).observe(document.body);
+phone.addEventListener("change", grow);
+
 // ---------- шкала времени: расстояния на ней настоящие, поэтому паузы между переводами видно сразу ----------
 const N = flows.length, first = S.flows[0].t, long = S.flows[N - 1].t - first, clock = $("clock"), two = n => String(n).padStart(2, "0");
 flows.forEach((f, i) => { f.p = long ? (f.t - first) / long : N > 1 ? i / (N - 1) : 1; });
@@ -430,7 +439,9 @@ if (face) {
   clock.hidden = false;
   clock.setAttribute("aria-valuemax", N);
   const spot = e => (e.clientX - clock.getBoundingClientRect().left - PAD) / (clock.clientWidth - 2 * PAD);
-  clock.addEventListener("pointerdown", e => { if (e.button) return; stop(); held = true; clock.setPointerCapture(e.pointerId); focusOn(null); tip.classList.remove("on"); clock.classList.add("held"); seek(spot(e)); });
+  let before = 1;                                                   // свайп вверх или вниз начался на шкале: это прокрутка, метку возвращаем
+  clock.addEventListener("pointercancel", () => seek(before));
+  clock.addEventListener("pointerdown", e => { if (e.button) return; stop(); before = head; held = true; clock.setPointerCapture(e.pointerId); focusOn(null); tip.classList.remove("on"); clock.classList.add("held"); seek(spot(e)); });
   clock.addEventListener("pointermove", e => held && seek(spot(e)));
   for (const n of ["pointerup", "pointercancel"]) clock.addEventListener(n, () => { held = false; clock.classList.remove("held"); });
   clock.addEventListener("keydown", e => {

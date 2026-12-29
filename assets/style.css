@@ -169,6 +169,8 @@
 .st-key-actions [data-testid="stElementContainer"]:has([data-testid="stMarkdown"]) {flex: 1 1 240px; width: auto; min-width: 240px}
 [data-testid="stMetricLabel"] p {color: var(--mute); font-size: 14px}
 [data-testid="stIFrame"] {border-radius: 14px; display: block}
+/* на телефоне граф сам задаёт высоту своей рамки (assets/flow.html): обёртка растёт вместе с ней, иначе подписи под графом налезут на него */
+[data-testid="stElementContainer"]:has(> [data-testid="stIFrame"][style*="height"]) {flex: none; height: auto}
 
 @media (max-height: 760px) {.st-key-hero {padding-top: 8px} .hero h1 {font-size: clamp(30px, 3vw, 44px)}}
 /* четыре решения аналитика не помещаются рядом с комментарием: ставим комментарий под ними */
