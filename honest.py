@@ -311,9 +311,9 @@ def travel(f):
     km = risk.distance_km(D.city[i], D.city[j]) if D.city[i] in risk.CITIES and D.city[j] in risk.CITIES else None
     if km:
         f.bad.append(f"между городами {risk.tenge(km).removesuffix(' ₸')} км, а прошло {risk.duration(D.t[j] - D.t[i])}: не успеть даже самолётом")
-    rest = [D.amt[k] for k in D.out[a] if k not in f.inside]
     top = max((i, j), key=lambda k: D.amt[k])
-    if len(rest) >= 3 and D.amt[top] >= 2 * np.median(rest):
+    rest = [D.amt[k] for k in D.out[a] if k != top]             # как usual() в risk.py: иначе рядом с причинами стояла бы другая обычная сумма
+    if len(rest) >= 4 and D.amt[top] >= 2 * np.median(rest):
         f.bad.append(f"одна из сумм, {risk.tenge(D.amt[top])}, выше обычных для счёта {risk.tenge(np.median(rest))}")
     what, late = "картой" if card else "счётом", " Или магазин провёл оплату позже" if any(shops) else ""
     return (f"{what} {a} пользуются двое: одна операция прошла в {D.df.timestamp[i]:%H:%M} ({D.city[i]}), другая в {D.df.timestamp[j]:%H:%M} ({D.city[j]})." + late if late
