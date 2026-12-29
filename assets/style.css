@@ -4,7 +4,9 @@
   --flow: #7fb6e6; --high: #ff7d6b; --mid: #f0b850; --low: #a0a5ae; --ease: cubic-bezier(.22,1,.36,1)}
 .stApp {font-variant-numeric: tabular-nums}
 [data-testid="stHeader"] {background: transparent; pointer-events: none}
-[data-testid="stHeader"] button, [data-testid="stToolbarActions"] {pointer-events: auto}
+/* в облаке Streamlit кладёт сюда свою панель (Share, GitHub): без этой строки её пустая часть закрывает вкладки, и щелчок до них не доходит */
+[data-testid="stToolbar"], [data-testid="stToolbar"] > div {pointer-events: none}
+[data-testid="stHeader"] button, [data-testid="stHeader"] a, [data-testid="stToolbarActions"] {pointer-events: auto}
 [data-testid="stMainBlockContainer"] {max-width: 1536px; margin-inline: auto; padding: 12px clamp(16px, 3.4vw, 56px) 64px; position: relative}
 [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] {gap: 0}
 
