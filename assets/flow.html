@@ -89,7 +89,9 @@ footer i {width: 9px; height: 9px; border-radius: 3px; flex: none}
   #rescue, #rescue.four {grid-template-columns: 1fr; margin: 12px 16px 0; gap: 2px; min-height: 90px}
   #rescue div {display: grid; grid-template-columns: 112px 1fr; gap: 12px; align-items: baseline}
   #rescue dd:not(.big) {display: none} #rescue dd.big {font-size: 15px; line-height: 22px}
-  body {min-height: 0} #stage {flex: 1 0 var(--room, 300px); min-height: 0}}
+  /* граф живёт в своём небольшом окне: двигают его только там, а свайп по остальному блоку листает страницу */
+  body {min-height: 0} #stage {flex: none; height: var(--room, 280px); min-height: 0; width: calc(100% - 32px); margin: 14px 16px 2px; background: #1a1d21; border: 1px solid var(--line); border-radius: 12px}
+  footer::before {content: "Граф в рамке можно двигать"; flex: 1 0 100%; color: var(--soft)}}
 @media (prefers-reduced-motion: reduce) {* {transition: none !important}}
 </style>
 </head>
@@ -275,7 +277,16 @@ addEventListener("keydown", e => { if (e.key === "Escape") { focusOn(null); tip.
 // ---------- масштаб и движение ----------
 const [bx, by, bw, bh] = S.box;
 let k = 1, x = 0, y = 0;
-const place = () => world.setAttribute("transform", `translate(${x} ${y}) scale(${k})`);
+const phone = matchMedia("(max-width: 640px)");
+const place = () => {
+  world.setAttribute("transform", `translate(${x} ${y}) scale(${k})`);
+  stage.style.touchAction = phone.matches && bh * k > stage.clientHeight + 1 ? "none" : "";      // граф выше окна: палец двигает его во все стороны. Помещается: свайп вверх и вниз листает страницу
+};
+function keep() {                                                  // на телефоне окно маленькое: граф не должен из него уехать
+  if (!phone.matches) return;
+  const inside = (at, from, size, room) => size * k > room ? Math.min(-from * k, Math.max(room - (from + size) * k, at)) : (room - size * k) / 2 - from * k;
+  x = inside(x, bx, bw, stage.clientWidth); y = inside(y, by, bh, stage.clientHeight);
+}
 function whole(limit = 0) {                                         // весь граф, но не мельче limit: тогда в центре выбранный счёт
   const W = stage.clientWidth, H = stage.clientHeight;
   if (!W || !H) return;
@@ -283,12 +294,13 @@ function whole(limit = 0) {                                         // весь 
   x = (W - bw * k) / 2 - bx * k; y = (H - bh * k) / 2 - by * k;
   const c = nodes[S.chosen] || nodes[S.center];
   if (bw * k > W + 1) x = Math.min(-bx * k, Math.max(W - (bx + bw) * k, W / 2 - (c.x + c.w / 2) * k));
-  if (bh * k > H + 1) y = -by * k;
+  if (bh * k > H + 1) y = phone.matches ? H / 2 - (c.y + c.h / 2) * k : -by * k;      // в маленьком окне телефона сразу видно выбранный счёт
+  keep();
   place();
 }
 function zoom(f, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
   const n = Math.min(3, Math.max(.2, k * f));
-  x = cx - (cx - x) * n / k; y = cy - (cy - y) * n / k; k = n; place();
+  x = cx - (cx - x) * n / k; y = cy - (cy - y) * n / k; k = n; keep(); place();
 }
 let glide = 0, goal = null;
 const hold = () => { cancelAnimationFrame(glide); goal = null; };
@@ -309,13 +321,12 @@ function ride(change) {                                           // от кно
 $("in").onclick = () => ride(() => zoom(1.25)); $("out").onclick = () => ride(() => zoom(.8)); $("all").onclick = () => ride(whole);
 stage.addEventListener("wheel", e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); hold(); zoom(Math.exp(-e.deltaY / 300), e.offsetX, e.offsetY); } }, {passive: false});
 stage.addEventListener("pointerdown", e => { if (e.button === 0) { hold(); drag = [e.clientX - x, e.clientY - y]; stage.setPointerCapture(e.pointerId); stage.classList.add("drag"); tip.classList.remove("on"); } });
-stage.addEventListener("pointermove", e => { if (drag) { x = e.clientX - drag[0]; y = e.clientY - drag[1]; place(); } });
+stage.addEventListener("pointermove", e => { if (drag) { x = e.clientX - drag[0]; y = e.clientY - drag[1]; keep(); place(); } });
 for (const n of ["pointerup", "pointercancel"]) stage.addEventListener(n, () => { drag = null; stage.classList.remove("drag"); });
 new ResizeObserver(() => { hold(); whole(.66); }).observe(stage);
 
 // ---------- телефон: блок вырастает под всё содержимое, внутри него прокрутки нет, и свайп листает страницу ----------
-document.documentElement.style.setProperty("--room", `${Math.round(Math.max(150, Math.min(380, bh * .66 + 40)))}px`);
-const phone = matchMedia("(max-width: 640px)");
+document.documentElement.style.setProperty("--room", `${Math.round(Math.max(150, Math.min(280, bh * .66 + 40)))}px`);
 let outer = null;
 try { outer = window.frameElement; } catch {}                      // граф открыт отдельным файлом или рамка чужая: остаётся обычная прокрутка
 const grow = () => { if (outer) outer.style.height = phone.matches ? `${Math.ceil(document.body.getBoundingClientRect().height)}px` : ""; };      // обёртка растёт следом, правило в style.css

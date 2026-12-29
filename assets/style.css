@@ -187,8 +187,10 @@
 @media (max-width: 640px) {
   .brand {font-size: 15px; gap: 7px}
   .brand::before {width: 24px; height: 24px}
-  .st-key-tab > div > [role="tablist"] {padding-left: 124px; gap: 0}
-  .st-key-tab > div > [role="tablist"] > [role="tab"] {padding: 0 10px}
+  /* в одну строку название и четыре вкладки не помещаются, а справа сверху облако Streamlit ставит свои значки: вкладки идут второй строкой */
+  .st-key-tab > div > [role="tablist"] {height: 98px; padding: 52px 0 0; gap: 0}
+  .st-key-tab > div > [role="tablist"] > [role="tab"] {flex: 1 0 auto; justify-content: center; padding: 0 8px}
+  [data-testid="stMain"] {scroll-padding-top: 112px}
   .st-key-hero {padding-top: 12px}
   .st-key-sample [data-testid="stPopover"] {margin-left: 0}
   .st-key-file [data-testid="stFileUploaderDropzoneInstructions"] span::after {content: "CSV до 200 МБ"}
@@ -196,5 +198,4 @@
   .person {grid-template-columns: 1fr; padding: 18px}
   .with-sign {flex-direction: column; align-items: flex-start}
 }
-@media (max-width: 350px) {.brand {font-size: 0} .st-key-tab > div > [role="tablist"] {padding-left: 36px}}
 @media (prefers-reduced-motion: reduce) {.stApp * {transition: none !important} .top, .person, .empty, .person .meter i, .st-key-hero > * {animation: none} [data-testid^="stBaseButton"]:active {transform: none !important}}

@@ -548,7 +548,7 @@ def graph_tab(D, tx, accounts, cases, links, bonds, visible):
         picture = scene(D, tx, accounts, start, case=case, account=account, steps=steps, title=title,
                         story=None if len(shown) > 1 else lambda ids: story(D.df, kind, ids))      # у группы перемотки нет: дела идут неделями
         look.frame(render(picture), height(picture), f"Граф счёта {account}. {picture['title']}. {picture['note']}")
-        st.caption("Выбранный счёт в светлой рамке. Наведите мышь на счёт или ленту, чтобы увидеть причины. Граф можно двигать мышью, масштаб меняют кнопки в углу или колесо с Ctrl."
+        st.caption("Выбранный счёт в светлой рамке. Наведите мышь на счёт или ленту, чтобы увидеть причины. Граф можно двигать мышью или пальцем, масштаб меняют кнопки в углу или колесо с Ctrl."
                    + (" Белую метку на шкале времени можно вести мышью: граф покажет, "
                       + ("где были деньги и что система знала в ту минуту." if picture["past"] else "какие переводы к той минуте уже прошли.") if len(picture["flows"]) > 1 else ""))
         if len(shown) > 1:
